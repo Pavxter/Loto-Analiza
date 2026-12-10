@@ -9,6 +9,7 @@ const grafikoni = {};   // id -> echarts instanca
 let mapaL = null, mapaSlojL = null, mapaOznakaL = null, mapaGranice = null;   // Leaflet (Mapa kombinacija)
 let mapaSadL = null, mapaTajmer = null;                 // prsten oko tekućeg kola i tajmer animacije
 let mapaPutCrtac = null;                                // zaseban canvas: putanja uvek ide ispod tačaka
+let mapaZoneL = null;                                   // sloj zona (test ravnomernosti) preko pločica
 // Markeri i segmenti se prave jednom po setu; vremenski slajder samo menja koji
 // je opseg na mapi. Ponovno pravljenje 1.400 slojeva na svaki korak bi seklo animaciju.
 const mapaSetovi = { stvarno: null, slucajno: null };
@@ -133,7 +134,9 @@ function app() {
     mapa: { info: null, sloj: '', detalj: null, tiket: '', zum: 0, uklopljeno: false,
             prikaz: 'stvarno', stvarno: null, slucajno: null, seed: null, radiUzorak: false,
             korak: 0, rep: 50, putanja: true, animira: false,
-            test: { otvoren: false, podaci: null, radi: false, granica: null } },
+            test: { otvoren: false, podaci: null, radi: false, granica: null },
+            zone: { otvoren: false, podaci: null, radi: false, granica: null,
+                    strana: 8, prikaz: 'stvarno', naMapi: false } },
     sin: { podaci: null, izvor: 'retro', radi: false, ucitano: false,
            detalj: null, detaljRed: null, detaljRadi: false,
            otvori: { ansambl: false, kako: false, metod: false } },
@@ -419,6 +422,8 @@ function app() {
       this.mapaPostaviSloj();
       if (novoPlatno || !mapaSetovi.stvarno) this.mapaGradiSetove();
       this.mapaCrtajTacke();
+      if (novoPlatno) mapaZoneL = null;
+      this.mapaCrtajZoneNaMapi();
       this.mapaOsveziVelicinu();
     },
 
@@ -680,6 +685,9 @@ function app() {
       this.mapa.slucajno = null;
       this.mapa.detalj = null;
       this.mapa.korak = 0;
+      this.mapa.zone.podaci = null;
+      this.mapa.zone.granica = null;
+      this.mapaCrtajZoneNaMapi();
       this.mapaOznaci();
       if (this.strana === 'mapa') this.ucitajMapu();
     },
@@ -860,6 +868,129 @@ function app() {
         + 'Dužina skoka je druga mera razlike dva uzastopna kola, pa je ovo isti test kao na '
         + 'strani „Različitost", samo u drugom obliku: dok se dve raspodele poklapaju, kola se '
         + 'po mapi pomeraju isto kao slučajan izbor.';
+    },
+
+    // ---------- test ravnomernosti po zonama (hi-kvadrat) ----------
+    mapaZoneToggle() {
+      this.mapa.zone.otvoren = !this.mapa.zone.otvoren;
+      if (this.mapa.zone.otvoren && !this.mapa.zone.podaci) this.mapaUcitajZone();
+      else if (this.mapa.zone.otvoren) this.$nextTick(() => this.crtajZone());
+    },
+
+    mapaZoneGranica() {
+      // Bez učitanih tačaka (nema pločica) test ide za celu istoriju.
+      if (!this.mapa.stvarno || this.mapaNaKrajuVremena()) return null;
+      return this.mapaTekuceKolo();
+    },
+
+    async mapaUcitajZone() {
+      const granica = this.mapaZoneGranica();
+      const z = this.mapa.zone;
+      z.radi = true;
+      try {
+        z.podaci = await jget(`/api/mapa/zone?strana=${z.strana}` + (granica ? `&granica=${granica}` : ''));
+        z.granica = granica;
+        this.$nextTick(() => { this.crtajZone(); this.mapaCrtajZoneNaMapi(); });
+      } catch (e) { this.toast('Greška: ' + e.message, 'err'); }
+      finally { z.radi = false; }
+    },
+
+    mapaZoneStrana(g) {
+      if (this.mapa.zone.strana === g) return;
+      this.mapa.zone.strana = g;
+      this.mapaUcitajZone();
+    },
+
+    mapaZonePrikaz(p) {
+      this.mapa.zone.prikaz = p;
+      this.$nextTick(() => { this.crtajZone(); this.mapaCrtajZoneNaMapi(); });
+    },
+
+    mapaZoneTest() {
+      const d = this.mapa.zone.podaci;
+      return d ? d[this.mapa.zone.prikaz] : null;
+    },
+
+    mapaZoneZastareo() {
+      if (!this.mapa.zone.podaci) return false;
+      return this.mapaZoneGranica() !== this.mapa.zone.granica;
+    },
+
+    crtajZone(pokusaj = 0) {
+      const t = this.mapaZoneTest();
+      if (!t) return;
+      const el = document.getElementById('mapa-zone');
+      if (!el || !el.clientHeight || !el.clientWidth) {
+        if (this.mapa.zone.otvoren && pokusaj < 40) setTimeout(() => this.crtajZone(pokusaj + 1), 40);
+        return;
+      }
+      const g = t.strana, ose = [...Array(g).keys()];
+      const podaci = t.zone.map(z => ({ value: [z.kol, z.red, z.odstupanje], zona: z }));
+      const br = v => Number(v).toLocaleString('sr-RS');
+      crtaj('mapa-zone', {
+        ...bazaOpcija(), grid: { left: 30, right: 14, top: 8, bottom: 70 },
+        tooltip: { backgroundColor: '#1c2330', borderColor: '#262d3a', textStyle: { color: '#e6edf3' },
+          formatter: p => {
+            const z = p.data.zona;
+            return `zona ${z.red + 1}. red, ${z.kol + 1}. kolona<br>`
+              + `rangovi ${br(z.rang_od)} – ${br(z.rang_do)} (${br(z.kombinacija)} kombinacija)<br>`
+              + `palo: <b>${z.posmatrano}</b> · očekivano ${this.grBroj(z.ocekivano, 1)}<br>`
+              + `odstupanje ${z.odstupanje > 0 ? '+' : ''}${this.grBroj(z.odstupanje, 2)} σ`;
+          } },
+        xAxis: { type: 'category', data: ose, show: false },
+        yAxis: { type: 'category', data: ose, inverse: true, show: false },
+        visualMap: { min: -3, max: 3, calculable: true, orient: 'horizontal', left: 'center', bottom: 6,
+          dimension: 2, precision: 1,
+          inRange: { color: ['#4f8cff', '#161b22', '#ff6b4a'] }, textStyle: { color: BOJE.tekst },
+          text: ['više od očekivanog', 'manje od očekivanog'] },
+        series: [{ type: 'heatmap', data: podaci,
+          itemStyle: { borderColor: '#0d1117', borderWidth: g > 8 ? 1 : 2 },
+          emphasis: { itemStyle: { borderColor: '#e6edf3', borderWidth: 1 } } }],
+      });
+    },
+
+    mapaCrtajZoneNaMapi() {
+      if (!mapaL) return;
+      if (mapaZoneL) { mapaL.removeLayer(mapaZoneL); mapaZoneL = null; }
+      const t = this.mapaZoneTest();
+      if (!this.mapa.zone.naMapi || !t || !this.mapa.info) return;
+      if (!mapaL.getPane('zone')) {
+        mapaL.createPane('zone');
+        mapaL.getPane('zone').style.zIndex = 380;            // iznad pločica, ispod putanje i tačaka
+        mapaL.getPane('zone').style.pointerEvents = 'none';  // klik ide na ćeliju ispod
+      }
+      const MAXZ = this.mapa.info.max_zoom, s = this.mapa.info.dimenzija / t.strana;
+      const crtac = L.svg({ pane: 'zone' });
+      mapaZoneL = L.layerGroup(t.zone.map(z => {
+        const v = Math.max(-3, Math.min(3, z.odstupanje));
+        return L.rectangle(L.latLngBounds(mapaL.unproject([z.kol * s, z.red * s], MAXZ),
+                                          mapaL.unproject([(z.kol + 1) * s, (z.red + 1) * s], MAXZ)), {
+          renderer: crtac, interactive: false, weight: 1, color: '#e6edf3', opacity: 0.35,
+          fillColor: v >= 0 ? '#ff6b4a' : '#4f8cff', fillOpacity: 0.08 + 0.5 * Math.abs(v) / 3,
+        });
+      })).addTo(mapaL);
+    },
+
+    mapaZoneRecenica() {
+      const t = this.mapaZoneTest();
+      if (!t) return '';
+      const br = v => Number(v).toLocaleString('sr-RS');
+      const ko = this.mapa.zone.prikaz === 'stvarno' ? 'izvučena kola' : 'kontrolni slučajni set';
+      if (!t.broj) return 'Nema kola za test.';
+      if (!t.dovoljno_podataka) {
+        return `Premalo podataka za ${br(t.broj_zona)} zona: u proseku ${this.grBroj(t.prosek_ocekivano, 1)} `
+          + 'kola po zoni, a hi-kvadrat traži bar 5 u većini zona. Izaberi manje zona.';
+      }
+      const p = t.p, pTxt = p < 0.001 ? 'manje od 0,001' : this.grBroj(p, 3);
+      const osnova = `Za ${ko} (${br(t.broj)}) hi-kvadrat je ${this.grBroj(t.chi2, 1)} uz ${t.df} stepeni slobode, p = ${pTxt}. `;
+      if (p >= 0.05) {
+        return osnova + 'Raspored po zonama se ne razlikuje od ravnomernog — upravo ono što daje ispravan bubanj. '
+          + `Pojedinačne crvene i plave zone su očekivane: od ${t.broj_zona} zona, nekoliko uvek slučajno odstupi za oko ±2σ.`;
+      }
+      return osnova + 'To je ispod uobičajenog praga 0,05: raspored odstupa od ravnomernog više nego što se obično '
+        + 'dešava slučajno. Jedan takav rezultat nije dokaz, jer i ispravan bubanj „padne" na ovom pragu u svakom '
+        + 'dvadesetom testu. Proveri sa drugim brojem zona i uporedi sa kontrolom; ako odstupanje ostane, '
+        + 'pogledaj koje zone su najjače obojene.';
     },
 
     mapaOtvoriKolo(kolo) {

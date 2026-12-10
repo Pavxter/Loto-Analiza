@@ -12,6 +12,9 @@ Pokriveni kriterijumi ove faze:
     strani „Različitost", i za stvarne i za kontrolne tačke,
   - vektorska ocena daje isto što i generator.izracunaj_skor,
   - dužine skokova i njihov histogram (sekcija „Test") mere ono što tvrde,
+  - zone testa ravnomernosti su neprekidni intervali rangova, kapaciteti im
+    daju ceo prostor, a hi-kvadrat ne vidi pristrasnost gde je nema i vidi je
+    gde je ima,
   - ako su pločice generisane, slažu se sa trenutnim konstantama.
 
 Pokretanje:  python -X utf8 -m webapp.tests.test_mapa
@@ -315,6 +318,47 @@ def test_skokovi():
     print("test_skokovi: OK")
 
 
+def test_zone_ravnomernosti():
+    for g in mapa.STRANE_ZONA:
+        kap = mapa.kapaciteti_zona(g)
+        assert int(kap.sum()) == mapa.UKUPNO_KOMBINACIJA, g
+        assert kap.max() == (mapa.DIMENZIJA // g) ** 2
+    try:
+        mapa.kapaciteti_zona(10)
+        raise AssertionError("10 nije stepen dvojke, mora da odbije")
+    except ValueError:
+        pass
+
+    # zona je neprekidan interval rangova: obe ivice i sredina padaju u nju
+    t = mapa.test_ravnomernosti(_uzorak_rangova(2000), 8)
+    s = mapa.DIMENZIJA // 8
+    for z in t["zone"]:
+        r = np.array([z["rang_od"], (z["rang_od"] + z["rang_do"]) // 2, z["rang_do"]])
+        x, y = mapa.hilbert_xy(r)
+        assert np.all(x // s == z["kol"]) and np.all(y // s == z["red"]), z
+    assert sum(z["posmatrano"] for z in t["zone"]) == 2000
+    assert abs(sum(z["ocekivano"] for z in t["zone"]) - 2000) < 0.1
+    assert t["broj_zona"] + t["praznih_zona"] == 64
+
+    # pod H0 (ravnomeran izbor) test retko odbacuje: oko 5% na pragu 0,05
+    odbaceno = sum(mapa.test_ravnomernosti(mapa.slucajni_rangovi(1400, seed), 8)["p"] < 0.05
+                   for seed in range(200))
+    assert odbaceno <= 25, odbaceno
+
+    # pristrasan bubanj (25% kola samo iz prve četvrtine prostora) se otkriva
+    rng = np.random.default_rng(1)
+    prist = np.concatenate([rng.integers(0, mapa.UKUPNO_KOMBINACIJA, 1050),
+                            rng.integers(0, mapa.UKUPNO_KOMBINACIJA // 4, 350)])
+    assert mapa.test_ravnomernosti(prist, 8)["p"] < 0.001
+
+    # premalo kola za mnogo zona: p se ne prijavljuje
+    malo = mapa.test_ravnomernosti(mapa.slucajni_rangovi(100), 16)
+    assert malo["p"] is None and not malo["dovoljno_podataka"]
+    prazno = mapa.test_ravnomernosti([], 8)
+    assert prazno["broj"] == 0 and prazno["p"] is None
+    print("test_zone_ravnomernosti: OK")
+
+
 def test_plocice_ako_postoje():
     """Ako su pločice generisane, moraju odgovarati trenutnim konstantama."""
     koren = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -384,6 +428,7 @@ def main():
     test_preklapanja_putanje()
     test_ocena_vektorski_isto()
     test_skokovi()
+    test_zone_ravnomernosti()
     test_plocice_ako_postoje()
     print("\nSVI TESTOVI MAPE PROSLI [OK]")
 

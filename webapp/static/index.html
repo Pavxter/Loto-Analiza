@@ -688,6 +688,81 @@
             </div>
           </div>
         </template>
+
+        <!-- Test ravnomernosti po zonama (hi-kvadrat). Ne traži pločice. -->
+        <template x-if="mapa.info">
+          <div class="card" style="margin-top:12px">
+            <div class="coll-head" @click="mapaZoneToggle()">
+              <span class="caret" x-text="mapa.zone.otvoren ? '▾' : '▸'"></span>
+              <h3>Test ravnomernosti <span class="muted" style="font-weight:400; font-size:12px">— da li kola padaju u sve delove mape podjednako</span></h3>
+            </div>
+            <div x-show="mapa.zone.otvoren" x-cloak style="margin-top:10px">
+              <p class="hint" style="margin:0 0 10px">
+                Mapa je podeljena na jednake kvadratne zone. Svaka zona je neprekidan niz rednih brojeva (rangova) kombinacija,
+                pa ispravan bubanj u nju šalje kola srazmerno broju kombinacija koje sadrži. Hi-kvadrat test meri da li
+                stvarna kola odstupaju od te srazmere više nego što slučaj dopušta.
+                Ovo je <strong>test pristrasnosti bubnja, ne predviđanje</strong>: svaka kombinacija i dalje ima šansu 1 u
+                <span x-text="mapa.info.ukupno_kombinacija.toLocaleString('sr-RS')"></span>, a zona koja je do sada bila
+                „hladna“ ili „vruća“ ne govori ništa o sledećem kolu.
+              </p>
+              <div style="display:flex; flex-wrap:wrap; align-items:center; gap:14px; margin-bottom:10px">
+                <div style="display:flex; align-items:center; gap:8px">
+                  <span class="muted" style="font-size:12px">Zona:</span>
+                  <div class="seg">
+                    <template x-for="g in [4, 8, 16]" :key="g">
+                      <button :class="{active: mapa.zone.strana===g}" @click="mapaZoneStrana(g)" x-text="g + '×' + g"></button>
+                    </template>
+                  </div>
+                </div>
+                <div style="display:flex; align-items:center; gap:8px">
+                  <span class="muted" style="font-size:12px">Prikaz:</span>
+                  <div class="seg">
+                    <template x-for="p in [['stvarno','Stvarna kola'],['slucajno','Slučajno (kontrola)']]" :key="p[0]">
+                      <button :class="{active: mapa.zone.prikaz===p[0]}" @click="mapaZonePrikaz(p[0])" x-text="p[1]"></button>
+                    </template>
+                  </div>
+                </div>
+                <label style="display:flex; align-items:center; gap:6px; font-size:13px" x-show="mapa.info.slojevi.length">
+                  <input type="checkbox" x-model="mapa.zone.naMapi" @change="mapaCrtajZoneNaMapi()"> Zone na mapi
+                </label>
+              </div>
+              <template x-if="mapa.zone.radi">
+                <div class="center-load"><div class="spinner"></div>Računam…</div>
+              </template>
+              <template x-if="!mapa.zone.radi && mapaZoneTest()">
+                <div>
+                  <div class="grid g-4" style="margin-bottom:10px">
+                    <div class="kpi"><span class="label">Hi-kvadrat</span>
+                      <span class="value sm mono" x-text="grBroj(mapaZoneTest().chi2, 1)"></span></div>
+                    <div class="kpi"><span class="label">Stepeni slobode</span>
+                      <span class="value sm mono" x-text="mapaZoneTest().df"></span></div>
+                    <div class="kpi"><span class="label">P-vrednost</span>
+                      <span class="value sm mono" x-text="mapaZoneTest().p == null ? '—' : (mapaZoneTest().p < 0.001 ? '< 0,001' : grBroj(mapaZoneTest().p, 3))"></span></div>
+                    <div class="kpi"><span class="label">Zaključak</span>
+                      <span class="value sm">
+                        <span class="tag" :class="mapaZoneTest().p == null ? '' : (mapaZoneTest().p < 0.05 ? 'warn' : 'ok')"
+                              x-text="mapaZoneTest().p == null ? 'Premalo podataka' : (mapaZoneTest().p < 0.05 ? 'Odstupa' : 'Ravnomerno')"></span>
+                      </span></div>
+                  </div>
+                  <div id="mapa-zone" style="height:380px; max-width:440px; margin:0 auto"></div>
+                  <p class="hint" style="margin:10px 0 0" x-text="mapaZoneRecenica()"></p>
+                  <p class="hint" style="margin:6px 0 0">
+                    Boja zone je odstupanje (palo − očekivano) / √očekivano. Zone u gornjem desnom uglu kojih nema leže u
+                    praznom delu krive i ne ulaze u test; jedna zona je delimično popunjena i zato očekuje manje kola.
+                    Kontrola je isti broj slučajnih kombinacija — tako izgleda ishod ispravnog bubnja.
+                  </p>
+                  <div style="display:flex; align-items:center; gap:12px; margin-top:10px; flex-wrap:wrap">
+                    <span class="muted" style="font-size:12px"
+                          x-text="mapaZoneTest().broj_zona + ' zona po ' + mapaZoneTest().velicina_zone.toLocaleString('sr-RS') + ' ćelija · računato za ' + (mapa.zone.granica ? ('kola do ' + formatKolo(mapa.zone.granica)) : 'celu istoriju')"></span>
+                    <button class="btn ghost sm" x-show="mapaZoneZastareo()" @click="mapaUcitajZone()">
+                      Preračunaj za tekuće vreme
+                    </button>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </div>
+        </template>
       </section>
 
       <!-- ============ STATISTIKA ============ -->
