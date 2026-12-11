@@ -94,6 +94,7 @@ function app() {
       { grupa: 'Predviđanje', id: 'generator', naziv: 'Generator', ico: '⚙️', opis: 'Generiši kombinacije po filterima i bodovanju', period: true },
       { grupa: 'Predviđanje', id: 'graditelj', naziv: 'Graditelj', ico: '🧱', opis: 'Potencijal → ritam i parovi → kombinacija, korak po korak', period: false },
       { grupa: 'Predviđanje', id: 'bektest', naziv: 'Bektest', ico: '🧪', opis: 'Uspešnost sačuvanih strategija', period: false },
+      { grupa: 'Predviđanje', id: 'laboratorija', naziv: 'Laboratorija modela', ico: '🔢', opis: 'Statistika, numerologija i hibrid kroz celu istoriju — naspram slučajnog izbora', period: false },
       { grupa: 'Predviđanje', id: 'sinteza', naziv: 'Sinteza', ico: '⚖️', opis: 'Svi metodi i testovi pod istim sudom — jedna tabela, jedna korekcija', period: false },
       { grupa: 'Moja igra', id: 'tiketi', naziv: 'Moji tiketi', ico: '🎟️', opis: 'Dnevnik odigranih kombinacija po kolima', period: false },
       { grupa: null, id: 'podaci', naziv: 'Podaci', ico: '🗄️', opis: 'Unos kola i uvoz istorije', period: false },
@@ -147,6 +148,7 @@ function app() {
     sekv: { stanje: null, istorija: null, radi: false, ucitano: false,
             tiket: null, tiketFilteri: false, otvoriZasto: false },
     haos: { podaci: null, serija: 'zbir', m: 3, radi: false, prikaz: 'loto', otvoriKako: false },
+    lab: { podaci: null, radi: false, datum: new Date().toISOString().slice(0, 10), otvoriKako: false, otvoriSkor: false },
 
     aktivna() { return this.strane.find(s => s.id === this.strana) || this.strane[0]; },
     nazivIgre() { return (this.igre.find(g => g.id === this.igra) || this.igre[0]).naziv; },
@@ -177,6 +179,7 @@ function app() {
         istorija: () => this.ucitajIstorijskiPregled(),
         mapa: () => this.ucitajMapu(),
         haos: () => this.ucitajHaos(),
+        laboratorija: () => this.ucitajLab(),
         statistika: () => this.ucitajStatistiku(),
         razlicitost: () => this.ucitajRazlicitost(),
         rangiranje: () => this.ucitajRang(),
@@ -331,6 +334,85 @@ function app() {
         + 'Redosled kola ne nosi informaciju, što znači da nema ni determinističkog haosa ni kratkoročne predvidljivosti — kao što se i očekuje od ispravnog bubnja.';
       return `Samo ${z} od 3 testa odstupa od izmešanih nizova, a haos traži sva tri zajedno (i zasićenje dimenzije). `
         + 'Pri pragu 0,05 jedan „pogodak" od tri očekuje se slučajno u otprilike svakom sedmom pokušaju; proveri sa drugom serijom ili dimenzijom pre nego što mu poveruješ.';
+    },
+
+    // ---------- Laboratorija modela (A statistika, B numerologija, C hibrid, K slučajno) ----------
+    async ucitajLab() {
+      const l = this.lab;
+      l.radi = !l.podaci;     // promena datuma ne gasi stranu, samo osveži predlog
+      try {
+        l.podaci = await jget(`/api/laboratorija?datum=${encodeURIComponent(l.datum || '')}`);
+        this.$nextTick(() => this.crtajLab());
+      } catch (e) { this.toast('Greška: ' + e.message, 'err'); }
+      finally { l.radi = false; }
+    },
+
+    labModeli() { return ['A', 'B', 'C', 'K']; },
+    labBoja(m) { return { A: BOJE.hladan, B: '#c77dff', C: BOJE.svez, K: BOJE.neutralan }[m]; },
+    labR(m) { const d = this.lab.podaci; return d && d.ok ? d.rezultati[m] : null; },
+    labP(p) { return p == null ? '—' : (p < 0.0001 ? '< 0,0001' : this.grBroj(p, 4)); },
+
+    crtajLab(pokusaj = 0) {
+      const d = this.lab.podaci;
+      if (!d || !d.ok) return;
+      const el = document.getElementById('lab-visak');
+      if (!el || !el.clientWidth) {
+        if (this.strana === 'laboratorija' && pokusaj < 40) setTimeout(() => this.crtajLab(pokusaj + 1), 50);
+        return;
+      }
+      const tt = { trigger: 'axis', backgroundColor: '#1c2330', borderColor: '#262d3a', textStyle: { color: '#e6edf3' },
+                   valueFormatter: v => v == null ? '—' : this.grBroj(v, 1) };
+      const ime = m => d.modeli[m];
+      // Pojas u kom slučajan izbor ostaje u ~95 % slučajeva: ±1,96·σ·√t.
+      const gr = d.kola_test.map((_k, i) => +(1.96 * d.sigma * Math.sqrt(i + 1)).toFixed(2));
+      const granica = (naziv, znak) => ({ name: naziv, type: 'line', data: gr.map(v => znak * v), symbol: 'none',
+        lineStyle: { color: BOJE.tekst, type: 'dotted', width: 1 }, itemStyle: { color: BOJE.tekst }, tooltip: { show: false } });
+      crtaj('lab-visak', {
+        ...bazaOpcija(), tooltip: tt,
+        legend: { top: 0, textStyle: { color: BOJE.tekst }, data: [...this.labModeli().map(ime), 'granica slučajnosti (95 %)'] },
+        grid: { left: 58, right: 16, top: 52, bottom: 40 },
+        xAxis: { type: 'category', data: d.kola_test, name: 'kolo', nameLocation: 'middle', nameGap: 26 },
+        yAxis: { type: 'value', name: 'pogodaka više od očekivanog', nameLocation: 'middle', nameGap: 40, splitLine: { lineStyle: { color: BOJE.mreza } } },
+        series: [granica('granica slučajnosti (95 %)', 1), granica('donja', -1),
+          ...this.labModeli().map(m => ({ name: ime(m), type: 'line', data: d.rezultati[m].visak, symbol: 'none',
+            lineStyle: { color: this.labBoja(m), width: m === 'K' ? 1.5 : 2, type: m === 'K' ? 'dashed' : 'solid' },
+            itemStyle: { color: this.labBoja(m) } }))],
+      });
+      // Raspodela pogodaka po kolu (0..7) naspram hipergeometrijske.
+      const k = [0, 1, 2, 3, 4, 5, 6, 7];
+      crtaj('lab-raspodela', {
+        ...bazaOpcija(),
+        tooltip: { ...tt, valueFormatter: v => v == null ? '—' : this.grBroj(v, 2) + ' %' },
+        legend: { top: 0, textStyle: { color: BOJE.tekst }, data: [...this.labModeli().map(ime), 'očekivano slučajno'] },
+        grid: { left: 50, right: 16, top: 52, bottom: 40 },
+        xAxis: { type: 'category', data: k.map(String), name: 'pogodaka u kolu', nameLocation: 'middle', nameGap: 26 },
+        yAxis: { type: 'value', name: '% kola', nameLocation: 'middle', nameGap: 34, splitLine: { lineStyle: { color: BOJE.mreza } } },
+        series: [...this.labModeli().map(m => ({ name: ime(m), type: 'bar', itemStyle: { color: this.labBoja(m) },
+            data: d.rezultati[m].raspodela.map(c => +(100 * c / d.rezultati[m].kola).toFixed(2)) })),
+          { name: 'očekivano slučajno', type: 'line', data: d.pmf.map(p => +(100 * p).toFixed(2)), symbolSize: 7,
+            lineStyle: { color: '#e6edf3', width: 1.5 }, itemStyle: { color: '#e6edf3' } }],
+      });
+    },
+
+    labZakljucak() {
+      const d = this.lab.podaci; if (!d || !d.ok) return '';
+      const R = d.rezultati, n = R.A.kola.toLocaleString('sr-RS');
+      const iznad = d.testirani.filter(m => R[m].znacajno);
+      if (!iznad.length) {
+        return `Nijedan model ne pogađa više od slučajnog izbora. Kroz ${n} kola slučajan izbor u proseku pogađa `
+          + `${this.grBroj(d.ocekivano, 3)} brojeva po kolu, a modeli: statistika ${this.grBroj(R.A.prosek, 3)}, `
+          + `numerologija ${this.grBroj(R.B.prosek, 3)}, hibrid ${this.grBroj(R.C.prosek, 3)}. Razlike su u granicama `
+          + 'koje proizvodi sama slučajnost (vidi kontrolu). To je očekivan i validan rezultat: bubanj ne zna ni koji je datum '
+          + 'ni šta je ranije izvučeno, pa ni numerologija ni istorija ne mogu da pomeru verovatnoću.';
+      }
+      const imena = iznad.map(m => d.modeli[m]).join(', ');
+      const bubanj = R.A.znacajno && (R.B.znacajno || R.C.znacajno)
+        ? ' Pošto je i statistika iznad slučajnog, prvo proveri ravnomernost bubnja: ako bubanj favorizuje neke brojeve, '
+          + 'i numerologija dobija višak samo zato što češće bira male brojeve (dan, mesec), bez ikakve veze sa datumom.'
+        : '';
+      return `${imena}: više pogodaka nego što slučajnost dopušta i posle korekcije za tri testa. Pre nego što poveruješ, `
+        + 'pogledaj da li je višak stabilan u sve četiri četvrtine istorije i da li se ponavlja na novim kolima. Kod ispravnog bubnja '
+        + 'ovo se očekuje u manje od 5 % ponavljanja eksperimenta.' + bubanj;
     },
 
     toast(tekst, tip = '') {

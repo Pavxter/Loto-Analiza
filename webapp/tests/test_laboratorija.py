@@ -1,0 +1,206 @@
+"""Testovi strane „Laboratorija modela" (webapp/core/laboratorija.py).
+
+Pokriveni kriterijumi:
+  - numerološke karakteristike: digitalni koren, zbir cifara, obrnuti broj,
+    koren datuma (primer iz predloga: 11.12.2026 → 6), redni broj kola, datumi
+    u svim oblicima koji se javljaju u bazi,
+  - nulta raspodela: hipergeometrijska (μ = 49/39), tačna raspodela zbira,
+    p-vrednost i Holmova korekcija,
+  - nema gledanja u budućnost: promena kola i ne menja izbor ni za jedno kolo ≤ i,
+  - na nezavisnim slučajnim kolima nijedan model nije „iznad slučajnog",
+  - pozitivne kontrole: kad bubanj stvarno favorizuje neke brojeve, Model A to
+    nalazi; kad se izvlačenje stvarno ravna po korenu datuma, Model B i hibrid to
+    nalaze (test ume da vidi efekat kad ga ima),
+  - premalo kola daje poruku, odgovor nema NaN (JSON), API ruta radi.
+
+Pokretanje:  python -X utf8 -m webapp.tests.test_laboratorija
+"""
+
+import datetime
+import json
+import os
+import sys
+import tempfile
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+
+from webapp.core import laboratorija as L  # noqa: E402
+
+SVI = np.arange(1, 40)
+
+
+def _datumi(n, pocetak=datetime.date(2016, 1, 1)):
+    # Utorak i petak, kao pravo izvlačenje: razmak 3 pa 4 dana.
+    d, out = pocetak, []
+    for i in range(n):
+        out.append(d)
+        d += datetime.timedelta(days=3 if i % 2 == 0 else 4)
+    return out
+
+
+def _kolo(i, d):
+    return d.year * 1000 + (i % 100) + 1
+
+
+def _slucajna(n, seed=7):
+    r = np.random.default_rng(seed)
+    return [(_kolo(i, d), d.isoformat(), tuple(int(b) for b in r.choice(SVI, 7, replace=False)))
+            for i, d in enumerate(_datumi(n))]
+
+
+def test_numerologija():
+    assert L.koren(37) == 1 and L.koren(28) == 1 and L.koren(9) == 9 and L.koren(18) == 9 and L.koren(0) == 0
+    assert L.zbir_cifara(37) == 10 and L.zbir_cifara(2026) == 10
+    assert L.obrnuti(23) == 32 and L.obrnuti(10) == 1 and L.obrnuti(7) == 7
+    assert L.koren_datuma(datetime.date(2026, 12, 11)) == 6          # primer iz predloga
+    assert L.redni_broj(2026072) == 72 and L.redni_broj(15) == 15
+    for s in ("2026-12-11", "2026-12-11 00:00:00", "11.12.2026", "11.12.2026.", "11/12/2026"):
+        assert L.parsiraj_datum(s) == datetime.date(2026, 12, 11), s
+    assert L.parsiraj_datum("d15") is None and L.parsiraj_datum(None) is None
+    assert L.parsiraj_datum("2026-02-30") is None
+    k = L.kontekst(2026072, "2026-12-11")
+    assert k["koren_datuma"] == 6 and k["koren_kola"] == 9 and k["koren_dana"] == 2 and k["koren_meseca"] == 3
+    s = L.skor_numerologije(2026072, "2026-12-11")
+    # 6, 15, 24, 33: koren datuma (+2); 9, 18, 27, 36: koren kola (+2); 11 = dan i obrnuti dan (+1)
+    # i koren 2 kao koren dana (+1) → 2.
+    assert s[6 - 1] == 2 and s[9 - 1] == 2 and s[11 - 1] == 2 and s[12 - 1] == 2 + 0 and s[1 - 1] == 0
+    assert s[3 - 1] == 1                       # koren meseca
+    # Bez datuma ostaje samo član rednog broja kola.
+    s0 = L.skor_numerologije(2026072, "nepoznato")
+    assert set(np.flatnonzero(s0) + 1) == {9, 18, 27, 36}
+    print("test_numerologija: OK")
+
+
+def test_nulta_raspodela():
+    assert abs(L.PMF.sum() - 1) < 1e-12
+    assert abs(L.MU - 49 / 39) < 1e-12
+    r = L.raspodela_zbira(500)
+    assert len(r) == 7 * 500 + 1 and abs(r.sum() - 1) < 1e-9
+    assert abs(np.dot(np.arange(len(r)), r) - 500 * L.MU) < 1e-6
+    p_sred = L.p_bar_ovoliko(round(500 * L.MU), 500)
+    assert 0.45 < p_sred < 0.55
+    assert L.p_bar_ovoliko(0, 500) > 1 - 1e-9 and L.p_bar_ovoliko(900, 500) < 1e-6
+    assert L.holm([0.01, 0.04, 0.03]) == [0.03, 0.06, 0.06]
+    print("test_nulta_raspodela: OK")
+
+
+def test_nema_gledanja_u_buducnost():
+    ist = _slucajna(200)
+    izmenjeno = list(ist)
+    k, d, _b = izmenjeno[150]
+    izmenjeno[150] = (k, d, (1, 2, 3, 4, 5, 6, 7))
+    a, b = L.walk_forward(ist), L.walk_forward(izmenjeno)
+    i = 150 - L.MIN_START
+    for m in L.MODELI:
+        assert (a[m][:i] == b[m][:i]).all(), m        # ranija kola netaknuta
+    # Izbor za kolo 150 vidi samo kola < 150, pa je isti; menjaju se samo pogoci.
+    M = L._matrica(ist)
+    kum = np.vstack([np.zeros((1, 39), dtype=np.int64), np.cumsum(M, axis=0)])
+    M2 = L._matrica(izmenjeno)
+    kum2 = np.vstack([np.zeros((1, 39), dtype=np.int64), np.cumsum(M2, axis=0)])
+    posl = np.full(39, -1)
+    for j in range(150):
+        posl[M[j] == 1] = j
+    assert L.izbori_za_kolo(150, k, d, kum, posl)[0] == L.izbori_za_kolo(150, k, d, kum2, posl)[0]
+    print("test_nema_gledanja_u_buducnost: OK")
+
+
+def test_slucajna_kola():
+    a = L.analiza(_slucajna(1500, seed=11), "2026-12-15")
+    assert a["ok"] and a["broj_znacajnih"] == 0, {m: a["rezultati"][m]["p_holm"] for m in "ABC"}
+    for m in L.MODELI:
+        r = a["rezultati"][m]
+        assert r["kola"] == 1500 - L.MIN_START
+        assert abs(r["prosek"] - L.MU) < 0.1
+        assert sum(r["raspodela"]) == r["kola"] and len(r["periodi"]) == L.BROJ_PERIODA
+    assert a["kola_sa_datumom"] == 1500
+    p = a["predlog"]
+    assert p["kontekst"]["datum"] == "2026-12-15" and len(p["skorovi"]) == 39
+    assert all(len(v) == 7 and len(set(v)) == 7 for v in p["izbori"].values())
+    json.dumps(a, allow_nan=False)
+    print("test_slucajna_kola: OK")
+
+
+def test_pozitivna_kontrola_statistike():
+    """Bubanj koji favorizuje 1..7 (3× veća težina): statistika mora da ga nađe.
+
+    Numerologija ovde može da bude malo iznad slučajnog bez ikakve zasluge: njeni
+    izbori češće sadrže male brojeve (dan, mesec), a ovaj bubanj baš njih favorizuje.
+    Zato se od B ne traži „nije značajno", već samo da zaostaje za statistikom."""
+    r = np.random.default_rng(3)
+    w = np.ones(39)
+    w[:7] = 3.0
+    w /= w.sum()
+    ist = [(_kolo(i, d), d.isoformat(), tuple(int(b) for b in r.choice(SVI, 7, replace=False, p=w)))
+           for i, d in enumerate(_datumi(800))]
+    a = L.analiza(ist)
+    R = a["rezultati"]
+    assert R["A"]["znacajno"] and R["A"]["prosek"] > 1.6, R["A"]
+    assert R["A"]["prosek"] > R["B"]["prosek"] and not R["K"]["znacajno"]
+    print("test_pozitivna_kontrola_statistike: OK")
+
+
+def test_pozitivna_kontrola_numerologije():
+    """Izvlačenje u kome su 3 od 7 brojeva sa korenom datuma: numerologija mora da ga nađe."""
+    r = np.random.default_rng(5)
+    ist = []
+    for i, d in enumerate(_datumi(800)):
+        kd = L.koren_datuma(d)
+        grupa = [n for n in SVI if L.koren(n) == kd]
+        tri = r.choice(grupa, 3, replace=False)
+        ostatak = r.choice(np.setdiff1d(SVI, tri), 4, replace=False)
+        ist.append((_kolo(i, d), d.isoformat(), tuple(int(b) for b in np.concatenate([tri, ostatak]))))
+    a = L.analiza(ist)
+    R = a["rezultati"]
+    assert R["B"]["znacajno"] and R["C"]["znacajno"], (R["B"]["p_holm"], R["C"]["p_holm"])
+    assert not R["K"]["znacajno"]
+    print("test_pozitivna_kontrola_numerologije: OK")
+
+
+def test_premalo_kola():
+    a = L.analiza(_slucajna(60))
+    assert not a["ok"] and "100" in a["poruka"]
+    json.dumps(a, allow_nan=False)
+    print("test_premalo_kola: OK")
+
+
+def test_api():
+    from webapp.core import konfig, baza
+    konfig.PUTANJA_BAZE = os.path.join(tempfile.mkdtemp(), "lab.db")
+    baza.postavi_bazu()
+    conn = baza.konekcija()
+    conn.executemany("INSERT INTO istorijski_rezultati (kolo, datum, b1, b2, b3, b4, b5, b6, b7) "
+                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     [(k, d, *b) for k, d, b in _slucajna(300)])
+    conn.commit()
+    conn.close()
+    from fastapi.testclient import TestClient
+    from webapp.api.app import app
+    c = TestClient(app)
+    r = c.get("/api/laboratorija?datum=2026-12-15")
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["ok"] and d["broj_kola"] == 300 and d["predlog"]["kontekst"]["datum"] == "2026-12-15"
+    r2 = c.get("/api/laboratorija?datum=2026-12-18").json()
+    assert r2["predlog"]["kontekst"]["datum"] == "2026-12-18"
+    assert r2["rezultati"] == d["rezultati"]          # test se ne računa ponovo za drugi datum
+    assert c.get("/api/laboratorija?datum=juce").status_code == 400
+    print("test_api: OK")
+
+
+def main():
+    test_numerologija()
+    test_nulta_raspodela()
+    test_nema_gledanja_u_buducnost()
+    test_slucajna_kola()
+    test_pozitivna_kontrola_statistike()
+    test_pozitivna_kontrola_numerologije()
+    test_premalo_kola()
+    test_api()
+    print("\nSVI TESTOVI LABORATORIJE: OK")
+
+
+if __name__ == "__main__":
+    main()

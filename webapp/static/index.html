@@ -930,6 +930,158 @@
         </template>
       </section>
 
+      <!-- ============ LABORATORIJA MODELA ============ -->
+      <section x-show="strana==='laboratorija'">
+        <div class="card">
+          <h3>Da li numerologija dodaje informaciju?</h3>
+          <p class="hint" style="margin:6px 0 0">
+            Tri modela se puštaju kroz celu istoriju pod istim uslovima: za svako kolo model bira 7 brojeva
+            <strong>samo na osnovu onoga što je bilo poznato pre izvlačenja</strong>, a zatim se broji koliko ih je izvučeno
+            (walk-forward). Pravila i težine su zapisani unapred i ne podešavaju se prema rezultatu.
+            Slučajan izbor u proseku pogađa <strong x-text="lab.podaci ? grBroj(lab.podaci.ocekivano, 3) : '1,256'"></strong> brojeva po kolu.
+          </p>
+          <div class="grid g-4" style="margin-top:10px">
+            <div class="hint"><strong style="color:#9fc0ff">A — statistika.</strong> Učestalost u poslednjih 100 kola + učestalost u celoj
+              prošlosti − koliko kola broj nije izvučen (sve normalizovano).</div>
+            <div class="hint"><strong style="color:#d9a8ff">B — numerologija.</strong> Digitalni koren broja upoređen sa korenom datuma (+2),
+              rednog broja kola (+2), dana (+1) i meseca (+1); +1 ako je broj dan, mesec ili obrnuti dan. Istorija se ne koristi.</div>
+            <div class="hint"><strong style="color:#7fe0a8">C — hibrid.</strong> Zbir normalizovanih skorova A i B, jednake težine.</div>
+            <div class="hint"><strong>Kontrola.</strong> 7 nasumičnih brojeva. Pokazuje koliko „uspeha" i „neuspeha" proizvodi sama slučajnost.</div>
+          </div>
+        </div>
+
+        <template x-if="lab.radi">
+          <div class="center-load"><div class="spinner"></div>Puštam modele kroz celu istoriju…</div>
+        </template>
+        <template x-if="!lab.radi && lab.podaci && !lab.podaci.ok">
+          <div class="card" style="margin-top:16px"><p class="muted" x-text="lab.podaci.poruka"></p></div>
+        </template>
+        <template x-if="!lab.radi && lab.podaci && lab.podaci.ok">
+          <div>
+            <div class="card" style="margin-top:16px">
+              <h3>Zaključak <span class="muted" style="font-weight:400; font-size:12px"
+                  x-text="'— ' + labR('A').kola.toLocaleString('sr-RS') + ' kola testirano (od ' + lab.podaci.kola_test[0] + '), prvih ' + lab.podaci.start + ' samo puni istoriju'"></span></h3>
+              <div class="grid g-4" style="margin:10px 0">
+                <template x-for="m in labModeli()" :key="m">
+                  <div class="kpi"><span class="label" x-text="lab.podaci.modeli[m]"></span>
+                    <span class="value sm"><span x-text="grBroj(labR(m).prosek, 3)"></span>
+                      <span class="muted" style="font-size:12px"> po kolu</span></span>
+                    <span class="value sm"><span class="tag" :class="labR(m).znacajno ? 'warn' : 'ok'"
+                      x-text="labR(m).znacajno ? 'Iznad slučajnog' : 'Kao slučajno'"></span></span></div>
+                </template>
+              </div>
+              <p style="margin:0" x-text="labZakljucak()"></p>
+              <p class="hint" style="margin:8px 0 0" x-show="lab.podaci.kola_sa_datumom < lab.podaci.broj_kola"
+                 x-text="'Datum je prepoznat za ' + lab.podaci.kola_sa_datumom + ' od ' + lab.podaci.broj_kola + ' kola; bez datuma numerologija koristi samo redni broj kola.'"></p>
+            </div>
+
+            <div class="card" style="margin-top:16px"><h3>Kumulativni višak pogodaka</h3>
+              <p class="hint">Za svako kolo: pogoci modela minus očekivanih <span x-text="grBroj(lab.podaci.ocekivano, 3)"></span>, sabrano kroz vreme.
+                Model koji zaista nešto zna bi stalno rastao i izašao iz isprekidanog pojasa; slučajnost luta gore-dole oko nule.</p>
+              <div id="lab-visak" class="chart" style="height:340px"></div>
+            </div>
+
+            <div class="grid g-2" style="margin-top:16px">
+              <div class="card"><h3>Rezultati i p-vrednosti</h3>
+                <table class="tbl" style="margin-top:6px">
+                  <thead><tr><th>Model</th><th>Pogodaka</th><th>Po kolu</th><th>Razlika</th><th>z</th><th>p</th><th>p (Holm)</th></tr></thead>
+                  <tbody>
+                    <template x-for="m in labModeli()" :key="m">
+                      <tr><td><span :style="'color:' + labBoja(m)" x-text="lab.podaci.modeli[m]"></span></td>
+                        <td x-text="labR(m).pogodaka.toLocaleString('sr-RS')"></td>
+                        <td x-text="grBroj(labR(m).prosek, 3)"></td>
+                        <td x-text="(labR(m).razlika > 0 ? '+' : '') + grBroj(labR(m).razlika, 3)"></td>
+                        <td x-text="grBroj(labR(m).z, 2)"></td>
+                        <td x-text="labP(labR(m).p)"></td>
+                        <td x-text="m === 'K' ? 'kontrola' : labP(labR(m).p_holm)"></td></tr>
+                    </template>
+                  </tbody>
+                </table>
+                <p class="hint" style="margin:8px 0 0">p = verovatnoća da slučajan izbor kroz isti broj kola skupi bar ovoliko pogodaka
+                  (tačna raspodela, jednostrano). Holm koriguje za tri testirana modela; značajno je ispod
+                  <span x-text="grBroj(lab.podaci.alfa, 2)"></span>.</p>
+                <h3 style="margin-top:14px">Stabilnost kroz vreme</h3>
+                <table class="tbl" style="margin-top:6px">
+                  <thead><tr><th>Model</th>
+                    <template x-for="(p, i) in lab.podaci.periodi" :key="i"><th x-text="p ? p.od + '–' + p.do : '—'"></th></template></tr></thead>
+                  <tbody>
+                    <template x-for="m in labModeli()" :key="m">
+                      <tr><td><span :style="'color:' + labBoja(m)" x-text="lab.podaci.modeli[m]"></span></td>
+                        <template x-for="(v, i) in labR(m).periodi" :key="i"><td x-text="grBroj(v, 3)"></td></template></tr>
+                    </template>
+                  </tbody>
+                </table>
+                <p class="hint" style="margin:8px 0 0">Prosek pogodaka po kolu u četiri uzastopne četvrtine istorije. Stvaran efekat bi bio iznad
+                  <span x-text="grBroj(lab.podaci.ocekivano, 3)"></span> u svim četvrtinama, ne samo u jednoj.</p>
+              </div>
+              <div class="card"><h3>Koliko pogodaka u kolu</h3>
+                <p class="hint">Udeo kola sa 0, 1, … 7 pogodaka, naspram tačne (hipergeometrijske) raspodele za slučajan izbor.</p>
+                <div id="lab-raspodela" class="chart"></div>
+              </div>
+            </div>
+
+            <div class="card" style="margin-top:16px">
+              <div style="display:flex; flex-wrap:wrap; align-items:center; gap:14px">
+                <h3 style="margin:0">Predlog za kolo <span x-text="lab.podaci.predlog.kontekst.kolo"></span></h3>
+                <div style="display:flex; align-items:center; gap:8px">
+                  <span class="muted" style="font-size:12px">Datum izvlačenja:</span>
+                  <input class="inp" type="date" style="max-width:170px" x-model="lab.datum" @change="ucitajLab()">
+                </div>
+              </div>
+              <p class="hint" style="margin:8px 0 10px">
+                Koren datuma <strong x-text="lab.podaci.predlog.kontekst.koren_datuma"></strong>,
+                koren rednog broja kola (<span x-text="lab.podaci.predlog.kontekst.redni_broj"></span>)
+                <strong x-text="lab.podaci.predlog.kontekst.koren_kola"></strong>,
+                koren dana <strong x-text="lab.podaci.predlog.kontekst.koren_dana"></strong>,
+                koren meseca <strong x-text="lab.podaci.predlog.kontekst.koren_meseca"></strong>.
+                Ovo nije preporuka: gornja tabela pokazuje koliko je svaki model zaista pogađao.
+              </p>
+              <div class="grid g-4">
+                <template x-for="m in labModeli()" :key="m">
+                  <div><div class="label muted" style="font-size:12px; margin-bottom:6px" x-text="lab.podaci.modeli[m]"></div>
+                    <div class="balls"><template x-for="b in lab.podaci.predlog.izbori[m]" :key="b">
+                      <div class="ball sm neutralan" :style="'border-color:' + labBoja(m)" x-text="b"></div></template></div></div>
+                </template>
+              </div>
+              <div class="coll-head" style="margin-top:12px" @click="lab.otvoriSkor = !lab.otvoriSkor">
+                <span class="caret" x-text="lab.otvoriSkor ? '▾' : '▸'"></span>
+                <h3>Skor svakog broja</h3>
+              </div>
+              <div x-show="lab.otvoriSkor" x-cloak style="margin-top:8px; max-height:420px; overflow:auto">
+                <table class="tbl">
+                  <thead><tr><th>Broj</th><th>Zbir cifara</th><th>Koren</th><th>Obrnuti</th><th>Statistika</th><th>Numerologija</th><th>Hibrid</th></tr></thead>
+                  <tbody>
+                    <template x-for="r in lab.podaci.predlog.skorovi" :key="r.broj">
+                      <tr><td x-text="r.broj"></td><td x-text="r.zbir_cifara"></td><td x-text="r.koren"></td><td x-text="r.obrnuti"></td>
+                        <td x-text="grBroj(r.statistika, 2)"></td><td x-text="grBroj(r.numerologija, 0)"></td><td x-text="grBroj(r.hibrid, 2)"></td></tr>
+                    </template>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card" style="margin-top:16px">
+              <div class="coll-head" @click="lab.otvoriKako = !lab.otvoriKako">
+                <span class="caret" x-text="lab.otvoriKako ? '▾' : '▸'"></span>
+                <h3>Kako se čita i šta se očekuje</h3>
+              </div>
+              <div x-show="lab.otvoriKako" x-cloak class="hint" style="margin-top:8px">
+                <p><strong>Zašto je očekivanje isto za svaki model.</strong> Ako je izbor napravljen pre izvlačenja, a bubanj ispravan,
+                  broj pogodaka ne zavisi od načina izbora: 7 od 39 uvek daje u proseku 49/39 ≈ 1,256 pogodaka. Zato se svaki model
+                  poredi sa istom tačnom raspodelom, a kontrola pokazuje koliko slučajnost sama odstupa.</p>
+                <p><strong>Digitalni koren</strong> je ponovljeni zbir cifara: 37 → 10 → 1; 11.12.2026 → 1+1+1+2+2+0+2+6 = 15 → 6.
+                  Redni broj kola je broj u godini (kolo 2026072 → 72 → 9).</p>
+                <p><strong>Višestruko testiranje.</strong> Tri modela su tri prilike da se slučajno „nešto nađe". Holmova korekcija
+                  podiže p-vrednosti tako da je ukupna verovatnoća lažnog nalaza i dalje najviše 5 %.</p>
+                <p><strong>Šta se očekuje.</strong> Bubanj ne zna koji je datum ni šta je ranije izvučeno, pa se očekuje da sva tri modela
+                  budu u rangu kontrole. Ako hibrid ne nadmaši slučajan izbor, to je validan rezultat — odgovor na pitanje da li
+                  numerologija dodaje informaciju koju statistika i slučajnost nemaju. Entropija i „tri ciklusa" dolaze u sledećem koraku.</p>
+              </div>
+            </div>
+          </div>
+        </template>
+      </section>
+
       <!-- ============ RAZLIČITOST ============ -->
       <section x-show="strana==='razlicitost'">
         <template x-if="loading"><div class="center-load"><div class="spinner"></div>Računam preklapanja…</div></template>

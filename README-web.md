@@ -69,6 +69,8 @@ Redosledom kako se pojavljuju u aplikaciji (detaljan opis svake je u `FUNKCIJE.m
 4a. **Test haosa** — da li niz kola pokazuje deterministički haos: Ljapunovljev eksponent
    (Rosenstein), Takensova rekonstrukcija i korelaciona dimenzija, kratkoročno predviđanje
    najbližim susedima. Sve naspram izmešanih surogata, uz Henonovu mapu kao primer haosa.
+4b. **Laboratorija modela** — statistika (A), numerologija (B) i hibrid (C) kroz celu istoriju
+   (walk-forward) naspram slučajne kontrole: pogoci, tačna p-vrednost, Holmova korekcija.
 5. **Različitost** — koliko se izvučene kombinacije preklapaju vs. teorijska slučajnost
    (rekordi, uzastopna/svi parovi, profil vs. sadržaj, ko-okurencija).
 6. **Rangiranje** — brojevi rangirani metodom Frekvencija / Bajes / Hibrid.
@@ -103,6 +105,7 @@ webapp/
     prelazi.py             # eksperti prelaza: povratak, zadržavanje, matrica preklapanja, pomak zbira
     sekvencijalni.py       # raspodele eksperata, Hedge mešanje, koeficijent K i pojas, stanje modela
     haos.py                # „Test haosa": Rosenstein, Grassberger–Procaccia, prognoza suseda, surogati
+    laboratorija.py        # „Laboratorija modela": numerologija, modeli A/B/C, walk-forward, p-vrednosti
     sinteza.py             # „Sinteza": Eksperiment, sakupljanje svih redova, Bonferroni, zaključak
     prognoza.py            # uživo/retro prognoza, evaluacija, prognoza_u_tacki (vremeplov)
     istorija.py            # „Istraži istoriju": sečenje po granica/prozor + prosleđivanje
