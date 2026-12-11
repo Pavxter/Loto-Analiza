@@ -18,7 +18,7 @@ from pydantic import BaseModel
 
 from webapp.core import (konfig, baza, analitika, rangiranje, generator, bektest,
                          prognoza, razlicitost, istorija, mapa, sinteza, sekvencijalni,
-                         odigrano, graditelj)
+                         odigrano, graditelj, haos)
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 
@@ -1201,6 +1201,30 @@ def api_mapa_rang(brojevi: str):
         raise HTTPException(400, str(e))
     finally:
         conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Test haosa — Ljapunov, Takens (korelaciona dimenzija), predviđanje suseda
+# ---------------------------------------------------------------------------
+
+@app.get("/api/haos")
+def api_haos(serija: str = "zbir", m: int = haos.PODRAZUMEVANO_M):
+    """Sva tri testa haosa nad izvučenim kolima, uvek naspram izmešanih surogata,
+    i isti testovi nad Henonovom mapom kao primer kako izgleda pravi haos.
+    Računa se nekoliko sekundi, pa se pamti dok se podaci ne promene."""
+    if serija not in haos.SERIJE:
+        raise HTTPException(400, f"Serija mora biti jedna od {list(haos.SERIJE)}.")
+    if m not in haos.DIMENZIJE:
+        raise HTTPException(400, f"Dimenzija mora biti jedna od {list(haos.DIMENZIJE)}.")
+    kljuc = ("haos", serija, m, _kes().get("verzija", 0))
+    if kljuc not in _kes():
+        conn = baza.konekcija()
+        try:
+            izvucena = razlicitost.istorija_iz_conn(conn)
+        finally:
+            conn.close()
+        _kes()[kljuc] = haos.analiza(izvucena, serija, m)
+    return _kes()[kljuc]
 
 
 # ---------------------------------------------------------------------------
