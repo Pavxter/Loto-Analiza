@@ -935,18 +935,19 @@
         <div class="card">
           <h3>Da li numerologija dodaje informaciju?</h3>
           <p class="hint" style="margin:6px 0 0">
-            Tri modela se puštaju kroz celu istoriju pod istim uslovima: za svako kolo model bira 7 brojeva
+            Četiri modela i slučajna kontrola se puštaju kroz celu istoriju pod istim uslovima: za svako kolo model bira 7 brojeva
             <strong>samo na osnovu onoga što je bilo poznato pre izvlačenja</strong>, a zatim se broji koliko ih je izvučeno
-            (walk-forward). Pravila i težine su zapisani unapred i ne podešavaju se prema rezultatu.
+            (walk-forward). Kontrola bira 7 nasumičnih brojeva i pokazuje koliko „uspeha" proizvodi sama slučajnost. Pravila i težine su zapisani unapred i ne podešavaju se prema rezultatu.
             Slučajan izbor u proseku pogađa <strong x-text="lab.podaci ? grBroj(lab.podaci.ocekivano, 3) : '1,256'"></strong> brojeva po kolu.
           </p>
-          <div class="grid g-4" style="margin-top:10px">
+          <div class="grid g-5" style="margin-top:10px">
             <div class="hint"><strong style="color:#9fc0ff">A — statistika.</strong> Učestalost u poslednjih 100 kola + učestalost u celoj
               prošlosti − koliko kola broj nije izvučen (sve normalizovano).</div>
             <div class="hint"><strong style="color:#d9a8ff">B — numerologija.</strong> Digitalni koren broja upoređen sa korenom datuma (+2),
               rednog broja kola (+2), dana (+1) i meseca (+1); +1 ako je broj dan, mesec ili obrnuti dan. Istorija se ne koristi.</div>
             <div class="hint"><strong style="color:#7fe0a8">C — hibrid.</strong> Zbir normalizovanih skorova A i B, jednake težine.</div>
-            <div class="hint"><strong>Kontrola.</strong> 7 nasumičnih brojeva. Pokazuje koliko „uspeha" i „neuspeha" proizvodi sama slučajnost.</div>
+            <div class="hint"><strong style="color:#ffa58f">D — tri ciklusa.</strong> Numerološki (dan, mesec, godina, datum, kolo) +
+              statistički (10, 25, 50, 100 kola i cela istorija) + dinamički (brojevi u usponu); +1 kad se sva tri poklope.</div>
           </div>
         </div>
 
@@ -961,7 +962,7 @@
             <div class="card" style="margin-top:16px">
               <h3>Zaključak <span class="muted" style="font-weight:400; font-size:12px"
                   x-text="'— ' + labR('A').kola.toLocaleString('sr-RS') + ' kola testirano (od ' + lab.podaci.kola_test[0] + '), prvih ' + lab.podaci.start + ' samo puni istoriju'"></span></h3>
-              <div class="grid g-4" style="margin:10px 0">
+              <div class="grid g-5" style="margin:10px 0">
                 <template x-for="m in labModeli()" :key="m">
                   <div class="kpi"><span class="label" x-text="lab.podaci.modeli[m]"></span>
                     <span class="value sm"><span x-text="grBroj(labR(m).prosek, 3)"></span>
@@ -998,7 +999,7 @@
                   </tbody>
                 </table>
                 <p class="hint" style="margin:8px 0 0">p = verovatnoća da slučajan izbor kroz isti broj kola skupi bar ovoliko pogodaka
-                  (tačna raspodela, jednostrano). Holm koriguje za tri testirana modela; značajno je ispod
+                  (tačna raspodela, jednostrano). Holm koriguje za četiri testirana modela; značajno je ispod
                   <span x-text="grBroj(lab.podaci.alfa, 2)"></span>.</p>
                 <h3 style="margin-top:14px">Stabilnost kroz vreme</h3>
                 <table class="tbl" style="margin-top:6px">
@@ -1020,23 +1021,83 @@
               </div>
             </div>
 
+            <div class="grid g-2" style="margin-top:16px">
+              <div class="card"><h3>Redosled izvlačenja i numerologija</h3>
+                <p class="hint">Da li broj izvučen kao prvi, drugi, … sedmi češće nego slučajno ima isti digitalni koren kao datum ili redni broj kola.
+                  Slučajno je to 4/39 ili 5/39 kola, zavisno od korena (korenima 1–3 pripada po 5 brojeva, ostalima po 4).
+                  Testovi nemaju parametre, pa nema šta da se „nauči" iz budućnosti.</p>
+                <table class="tbl" style="margin-top:6px">
+                  <thead><tr><th rowspan="2">Pozicija</th><th colspan="2">Koren datuma</th><th colspan="2">Koren kola</th></tr>
+                    <tr><th>udeo (oček.)</th><th>p (Holm)</th><th>udeo (oček.)</th><th>p (Holm)</th></tr></thead>
+                  <tbody>
+                    <template x-for="(r, i) in labRedosled('datum')" :key="i">
+                      <tr><td x-text="r.pozicija + '. izvučeni'"></td>
+                        <td x-text="grBroj(100 * r.udeo, 1) + ' % (' + grBroj(100 * r.ocekivani_udeo, 1) + ' %)'"></td>
+                        <td><span :class="r.znacajno ? 'tag warn' : ''" x-text="labP(r.p_holm)"></span></td>
+                        <td x-text="labRedosled('kolo')[i] ? grBroj(100 * labRedosled('kolo')[i].udeo, 1) + ' % (' + grBroj(100 * labRedosled('kolo')[i].ocekivani_udeo, 1) + ' %)' : '—'"></td>
+                        <td><span :class="labRedosled('kolo')[i] && labRedosled('kolo')[i].znacajno ? 'tag warn' : ''"
+                                  x-text="labRedosled('kolo')[i] ? labP(labRedosled('kolo')[i].p_holm) : '—'"></span></td></tr>
+                    </template>
+                  </tbody>
+                </table>
+                <p style="margin:10px 0 0" x-text="labZakljucakRedosleda()"></p>
+              </div>
+              <div class="card"><h3>Entropija kroz vreme</h3>
+                <div style="display:flex; align-items:center; gap:8px; margin-bottom:6px">
+                  <span class="muted" style="font-size:12px">Prozor:</span>
+                  <div class="seg">
+                    <template x-for="w in [25, 50, 100]" :key="w">
+                      <button :class="{active: lab.eProzor===w}" @click="labEProzor(w)" x-text="w + ' kola'"></button>
+                    </template>
+                  </div>
+                </div>
+                <p class="hint">Shannonova entropija učestalosti u poslednjih w kola (najviše log₂ 39 ≈ 5,285 bitova kad su svi brojevi jednako česti).
+                  Linije su granice iz <span x-text="lab.podaci.entropija.simulacija"></span> simuliranih ispravnih istorija.</p>
+                <div id="lab-entropija" class="chart"></div>
+                <table class="tbl" style="margin-top:6px">
+                  <thead><tr><th>Prozor</th><th>Prosek (slučajno)</th><th>p niža</th><th>Kolebanje (slučajno)</th><th>p veće</th></tr></thead>
+                  <tbody>
+                    <template x-for="e in lab.podaci.entropija.prozori" :key="e.prozor">
+                      <tr><td x-text="e.prozor + ' kola'"></td>
+                        <td x-text="grBroj(e.prosek, 4) + ' (' + grBroj(e.prosek_sim, 4) + ')'"></td>
+                        <td><span :class="e.nize ? 'tag warn' : ''" x-text="labP(e.p_niza_holm)"></span></td>
+                        <td x-text="grBroj(e.kolebanje, 4) + ' (' + grBroj(e.kolebanje_sim, 4) + ')'"></td>
+                        <td><span :class="e.kolebljivije ? 'tag warn' : ''" x-text="labP(e.p_kolebanje_holm)"></span></td></tr>
+                    </template>
+                  </tbody>
+                </table>
+                <p class="hint" style="margin:6px 0 0">p su posle Holmove korekcije za 6 testova. Najmanja moguća p je 1/200 = 0,005.</p>
+                <p style="margin:8px 0 0" x-text="labZakljucakEntropije()"></p>
+              </div>
+            </div>
+
             <div class="card" style="margin-top:16px">
               <div style="display:flex; flex-wrap:wrap; align-items:center; gap:14px">
                 <h3 style="margin:0">Predlog za kolo <span x-text="lab.podaci.predlog.kontekst.kolo"></span></h3>
+                <div style="display:flex; align-items:center; gap:8px" x-show="lab.podaci.predlog.buduca_kola.length">
+                  <span class="muted" style="font-size:12px">Kolo iz rasporeda:</span>
+                  <select class="inp" style="max-width:220px" @change="labIzaberiKolo($event.target.value)">
+                    <template x-for="b in lab.podaci.predlog.buduca_kola" :key="b.kolo">
+                      <option :value="b.kolo" :selected="b.kolo === lab.podaci.predlog.kontekst.kolo" x-text="b.kolo + ' — ' + b.datum"></option>
+                    </template>
+                  </select>
+                </div>
                 <div style="display:flex; align-items:center; gap:8px">
                   <span class="muted" style="font-size:12px">Datum izvlačenja:</span>
-                  <input class="inp" type="date" style="max-width:170px" x-model="lab.datum" @change="ucitajLab()">
+                  <input class="inp" type="date" style="max-width:170px" x-model="lab.datum" @change="labPromeniDatum()">
                 </div>
+                <span class="muted" style="font-size:12px" x-text="labIzvorDatuma()"></span>
               </div>
               <p class="hint" style="margin:8px 0 10px">
                 Koren datuma <strong x-text="lab.podaci.predlog.kontekst.koren_datuma"></strong>,
                 koren rednog broja kola (<span x-text="lab.podaci.predlog.kontekst.redni_broj"></span>)
                 <strong x-text="lab.podaci.predlog.kontekst.koren_kola"></strong>,
                 koren dana <strong x-text="lab.podaci.predlog.kontekst.koren_dana"></strong>,
-                koren meseca <strong x-text="lab.podaci.predlog.kontekst.koren_meseca"></strong>.
+                koren meseca <strong x-text="lab.podaci.predlog.kontekst.koren_meseca"></strong>,
+                koren godine <strong x-text="lab.podaci.predlog.kontekst.koren_godine"></strong>.
                 Ovo nije preporuka: gornja tabela pokazuje koliko je svaki model zaista pogađao.
               </p>
-              <div class="grid g-4">
+              <div class="grid g-5">
                 <template x-for="m in labModeli()" :key="m">
                   <div><div class="label muted" style="font-size:12px; margin-bottom:6px" x-text="lab.podaci.modeli[m]"></div>
                     <div class="balls"><template x-for="b in lab.podaci.predlog.izbori[m]" :key="b">
@@ -1049,14 +1110,34 @@
               </div>
               <div x-show="lab.otvoriSkor" x-cloak style="margin-top:8px; max-height:420px; overflow:auto">
                 <table class="tbl">
-                  <thead><tr><th>Broj</th><th>Zbir cifara</th><th>Koren</th><th>Obrnuti</th><th>Statistika</th><th>Numerologija</th><th>Hibrid</th></tr></thead>
+                  <thead><tr><th>Broj</th><th>Zbir cifara</th><th>Koren</th><th>Obrnuti</th><th>Statistika</th><th>Numerologija</th><th>Hibrid</th><th>Tri ciklusa</th></tr></thead>
                   <tbody>
                     <template x-for="r in lab.podaci.predlog.skorovi" :key="r.broj">
                       <tr><td x-text="r.broj"></td><td x-text="r.zbir_cifara"></td><td x-text="r.koren"></td><td x-text="r.obrnuti"></td>
-                        <td x-text="grBroj(r.statistika, 2)"></td><td x-text="grBroj(r.numerologija, 0)"></td><td x-text="grBroj(r.hibrid, 2)"></td></tr>
+                        <td x-text="grBroj(r.statistika, 2)"></td><td x-text="grBroj(r.numerologija, 0)"></td><td x-text="grBroj(r.hibrid, 2)"></td><td x-text="grBroj(r.ciklusi, 2)"></td></tr>
                     </template>
                   </tbody>
                 </table>
+              </div>
+              <div class="coll-head" style="margin-top:12px" @click="lab.otvoriRaspored = !lab.otvoriRaspored">
+                <span class="caret" x-text="lab.otvoriRaspored ? '▾' : '▸'"></span>
+                <h3>Raspored budućih kola <span class="muted" style="font-weight:400; font-size:12px"
+                    x-text="'(' + lab.podaci.predlog.buduca_kola.length + ' uneto)'"></span></h3>
+              </div>
+              <div x-show="lab.otvoriRaspored" x-cloak style="margin-top:8px">
+                <p class="hint" style="margin:0 0 6px">Jedan red = jedno kolo: broj kola i datum (npr. <code>2026101 2026-12-16</code> ili
+                  <code>2026102 19.12.2026</code>). Raspored važi za Loto i Loto plus; isto kolo uneto ponovo menja datum.</p>
+                <textarea class="inp" rows="4" style="width:100%; font-family:monospace" x-model="lab.rasporedTekst"
+                          placeholder="2026101 2026-12-16&#10;2026102 2026-12-19"></textarea>
+                <button class="btn" style="margin-top:6px" @click="labDodajRaspored()" :disabled="!lab.rasporedTekst.trim()">Sačuvaj raspored</button>
+                <div class="balls" style="margin-top:10px">
+                  <template x-for="b in lab.podaci.predlog.buduca_kola" :key="b.kolo">
+                    <span class="tag" style="display:inline-flex; gap:6px; align-items:center">
+                      <span x-text="b.kolo + ' · ' + b.datum"></span>
+                      <a href="#" style="color:inherit" title="Obriši" @click.prevent="labObrisiRaspored(b.kolo)">✕</a>
+                    </span>
+                  </template>
+                </div>
               </div>
             </div>
 
@@ -1071,11 +1152,17 @@
                   poredi sa istom tačnom raspodelom, a kontrola pokazuje koliko slučajnost sama odstupa.</p>
                 <p><strong>Digitalni koren</strong> je ponovljeni zbir cifara: 37 → 10 → 1; 11.12.2026 → 1+1+1+2+2+0+2+6 = 15 → 6.
                   Redni broj kola je broj u godini (kolo 2026072 → 72 → 9).</p>
-                <p><strong>Višestruko testiranje.</strong> Tri modela su tri prilike da se slučajno „nešto nađe". Holmova korekcija
+                <p><strong>Tri ciklusa (Model D).</strong> Numerološki ciklus je koren dana, meseca, godine, datuma i rednog broja kola;
+                  statistički je učestalost u poslednjih 10, 25, 50 i 100 kola i u celoj istoriji; dinamički je razlika učestalosti
+                  u poslednjih 25 i 100 kola (broj „u usponu"). Svaki deo se normalizuje i sabira sa jednakom težinom, a broj koji
+                  sva tri ciklusa favorizuju dobija još +1 — to je „poklapanje ciklusa" iz predloga.</p>
+                <p><strong>Entropija.</strong> Pristrasan bubanj bi davao stalno nižu entropiju, a smena „režima" veće kolebanje
+                  entropije kroz vreme. Oba se porede sa istim merama na simuliranim ispravnim istorijama iste dužine.</p>
+                <p><strong>Višestruko testiranje.</strong> Četiri modela su četiri prilike da se slučajno „nešto nađe". Holmova korekcija
                   podiže p-vrednosti tako da je ukupna verovatnoća lažnog nalaza i dalje najviše 5 %.</p>
                 <p><strong>Šta se očekuje.</strong> Bubanj ne zna koji je datum ni šta je ranije izvučeno, pa se očekuje da sva tri modela
                   budu u rangu kontrole. Ako hibrid ne nadmaši slučajan izbor, to je validan rezultat — odgovor na pitanje da li
-                  numerologija dodaje informaciju koju statistika i slučajnost nemaju. Entropija i „tri ciklusa" dolaze u sledećem koraku.</p>
+                  numerologija dodaje informaciju koju statistika i slučajnost nemaju.</p>
               </div>
             </div>
           </div>

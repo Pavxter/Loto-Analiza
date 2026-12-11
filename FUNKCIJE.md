@@ -896,7 +896,25 @@ Testovi pokazuju da metod vidi efekat kad ga ima: na bubnju koji favorizuje 1–
 značajan, a na sintetici u kojoj su 3 od 7 brojeva sa korenom datuma B i C su značajni.
 Na 40 slučajnih istorija lažno „značajnih" bilo je oko 5 %, kako i treba.
 Ako su i A i B značajni, prvo proveriti ravnomernost bubnja: numerologija češće bira male
-brojeve, pa dobija višak i od same pristrasnosti. Entropija i „tri ciklusa" su sledeći korak.
+brojeve, pa dobija višak i od same pristrasnosti.
+
+### Drugi korak: tri ciklusa, redosled izvlačenja, entropija, raspored
+
+- **Model D — tri ciklusa** (u istom walk-forward testu, Holm sada za 4 modela):
+  numerološki ciklus (koren dana, meseca, godine, datuma i rednog broja kola) +
+  statistički (prosek z-učestalosti u 10, 25, 50, 100 kola i celoj prošlosti) +
+  dinamički (F₂₅/25 − F₁₀₀/100, brojevi u usponu), jednake težine, +1 kad sva tri
+  ciklusa favorizuju broj („poklapanje ciklusa").
+- **Redosled izvlačenja**: za poziciju 1..7 i cilj (koren datuma, koren kola) broji se
+  koliko puta broj na toj poziciji ima taj koren. Očekivanje je tačno 5/39 (koreni 1–3)
+  ili 4/39 (koreni 4–9); p iz tačne raspodele, Holm za 14 testova. Ako je više od 5 %
+  kola upisano rastuće, strana upozorava da redosled nije sačuvan.
+- **Entropija**: Shannonova entropija učestalosti u kliznom prozoru od 25, 50 i 100 kola,
+  naspram 199 simuliranih ispravnih istorija iste dužine: da li je prosečno niža
+  (pristrasnost) i da li više koleba (smena režima). Holm za 6 testova.
+- **Raspored budućih kola**: unos „kolo datum" po redu (važi za obe igre). Predlog uzima
+  prvo neizvučeno kolo iz rasporeda i njegov datum; bez rasporeda procenjuje sledeći
+  utorak ili petak posle poslednjeg kola (i GGGG001 na prelazu godine).
 
 ---
 
