@@ -62,6 +62,8 @@ Redosledom kako se pojavljuju u aplikaciji (detaljan opis svake je u `FUNKCIJE.m
 3. **Mapa kombinacija** — ceo prostor od 15.380.937 kombinacija kao zumabilna mapa:
    izvučena kola kao tačke, njihov hronološki redosled kao putanja obojena preklapanjem,
    uz obavezni kontrolni (slučajni) sloj, vremenski slajder i „gde je moj tiket".
+   Sekcija „Test ravnomernosti" deli mapu na jednake zone i hi-kvadrat testom proverava
+   da li kola padaju u njih ravnomerno (test pristrasnosti bubnja, ne predviđanje).
 4. **Statistika** — frekvencija, srednje vrednosti, trend, ritam, uzastopni, dekade,
    poziciona heatmapa i hi-kvadrat test.
 4a. **Test haosa** — da li niz kola pokazuje deterministički haos: Ljapunovljev eksponent

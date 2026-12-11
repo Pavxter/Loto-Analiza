@@ -483,6 +483,25 @@ uzastopna kola, pa je ovo **isti test različitosti u drugom obliku**, ne nova s
 Nad tvojom bazom: prosečan skok **2.074** ćelije za stvarna kola i **1.982** za kontrolu
 (medijane 2.007 i 1.938), na 1.421 koraku — raspodele se poklapaju.
 
+### Sekcija „Test ravnomernosti" (sklopiva)
+
+Mapa se deli na **4×4, 8×8 ili 16×16** jednakih kvadratnih zona. Kod Hilbertove krive je
+svaki takav kvadrat jedan neprekidan komad krive, pa je zona isto što i **interval
+uzastopnih rangova** — „zona na mapi" i „zona po rednom broju kombinacije" su ista podela.
+Ispravan bubanj u zonu šalje kola srazmerno broju kombinacija u njoj; **hi-kvadrat test**
+meri da li stvarna kola odstupaju od te srazmere više nego što slučaj dopušta.
+
+- Zone u praznom delu krive (gornji desni ugao) ne ulaze u test; jedna je delimično
+  popunjena i očekuje srazmerno manje kola.
+- p-vrednost se prijavljuje samo uz dovoljno podataka (Kokranovo pravilo: nijedna zona
+  ispod 1 očekivanog, najviše 20% zona ispod 5). Inače piše „Premalo podataka".
+- Toplotna mapa boji zonu odstupanjem (palo − očekivano) / √očekivano; isto se može
+  prebaciti preko same mape („Zone na mapi").
+- Kontrola: isti broj slučajnih kombinacija (isti seed kao kontrolni sloj) kroz isti test.
+
+Ovo je **test pristrasnosti bubnja, ne predviđanje**. Pojedinačne „vruće" i „hladne" zone
+su očekivane (od 59 zona nekoliko uvek odstupi za oko ±2σ) i ne govore ništa o sledećem kolu.
+
 ### Šta mapa ne pokazuje
 
 - **Mrlje i prelazi u boji** dolaze od redosleda rangiranja (susedne ćelije se razlikuju

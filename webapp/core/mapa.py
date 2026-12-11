@@ -359,3 +359,108 @@ def osobina_niz(naziv, kombinacije):
     if naziv == "ocena":
         raise ValueError("Ocena zavisi od stanja baze — koristi ocena_niz(kombinacije, parametri).")
     raise ValueError(f"Nepoznata osobina: {naziv}")
+
+
+# ----------------------------------------------------------------------------
+# Test ravnomernosti po zonama (hi-kvadrat nad kvadratnim zonama mape)
+# ----------------------------------------------------------------------------
+#
+# Mapa se deli na g x g jednakih kvadrata. Kod Hilbertove krive je svaki takav
+# kvadrat (poravnat, stranica stepen dvojke) jedan NEPREKIDAN komad krive, pa je
+# zona isto što i interval uzastopnih rangova: „zona na mapi" i „zona po rednom
+# broju kombinacije" su ista podela. Zato je očekivani broj pogodaka u zoni tačno
+# proporcionalan broju kombinacija u njoj, bez ikakve aproksimacije.
+#
+# Poslednjih ~8% krive je prazno, pa neke zone nemaju nijednu kombinaciju (ne
+# ulaze u test), a jedna je delimično popunjena (očekivanje joj je srazmerno manje).
+
+STRANE_ZONA = (4, 8, 16)            # 16, 64 ili 256 zona
+PODRAZUMEVANA_STRANA_ZONA = 8
+# Kokranovo pravilo za hi-kvadrat aproksimaciju: nijedna zona ne očekuje manje
+# od 1, a najviše 20% zona očekuje manje od 5.
+MIN_OCEKIVANO = 1.0
+PRAG_MALIH = 5.0
+UDEO_MALIH = 0.20
+
+
+def kapaciteti_zona(g=PODRAZUMEVANA_STRANA_ZONA):
+    """Koliko kombinacija ima u svakoj zoni mreže g x g, kao niz (g, g) [red, kolona]."""
+    g = int(g)
+    if g < 1 or g > DIMENZIJA or (g & (g - 1)):
+        raise ValueError(f"Broj zona po strani mora biti stepen dvojke do {DIMENZIJA}.")
+    strana = DIMENZIJA // g
+    blok = strana * strana
+    kol, red = np.meshgrid(np.arange(g), np.arange(g))
+    # početak komada krive = Hilbertov indeks bilo koje ćelije bloka, zaokružen na blok
+    pocetak = (hilbert_d(kol.ravel() * strana, red.ravel() * strana) // blok) * blok
+    kap = np.clip(UKUPNO_KOMBINACIJA - pocetak, 0, blok)
+    return kap.reshape(g, g)
+
+
+def zone_rangova(rangovi, g=PODRAZUMEVANA_STRANA_ZONA):
+    """Broj rangova u svakoj zoni mreže g x g, kao niz (g, g) [red, kolona]."""
+    g = int(g)
+    strana = DIMENZIJA // g
+    brojaci = np.zeros((g, g), dtype=np.int64)
+    r = np.asarray(rangovi, dtype=np.int64)
+    if r.size:
+        x, y = hilbert_xy(r)
+        np.add.at(brojaci, (y // strana, x // strana), 1)
+    return brojaci
+
+
+def test_ravnomernosti(rangovi, g=PODRAZUMEVANA_STRANA_ZONA):
+    """Hi-kvadrat test: da li rangovi padaju u zone mape srazmerno njihovoj veličini.
+
+    H0: svaka kombinacija ima istu verovatnoću (ispravan bubanj). Pod H0 je broj
+    pogodaka po zonama multinomijalan sa verovatnoćama kapacitet / ukupno.
+    Vraća statistiku, p-vrednost i mrežu zona za toplotnu mapu; p je None kad
+    ima premalo podataka za pouzdanu aproksimaciju (Kokranovo pravilo).
+    """
+    from scipy.stats import chi2 as _chi2
+
+    kap = kapaciteti_zona(g)
+    obs = zone_rangova(rangovi, g)
+    n = int(obs.sum())
+    aktivne = kap > 0
+    ocek = n * kap / UKUPNO_KOMBINACIJA
+    hi2 = float((((obs - ocek) ** 2)[aktivne] / ocek[aktivne]).sum()) if n else 0.0
+    df = int(aktivne.sum()) - 1
+    min_ocek = float(ocek[aktivne].min()) if n else 0.0
+    udeo_malih = float((ocek[aktivne] < PRAG_MALIH).mean()) if n else 1.0
+    dovoljno = bool(n and df > 0 and min_ocek >= MIN_OCEKIVANO and udeo_malih <= UDEO_MALIH)
+    p = float(_chi2.sf(hi2, df)) if dovoljno else None
+    with np.errstate(divide="ignore", invalid="ignore"):
+        odstupanje = np.where(aktivne & (ocek > 0), (obs - ocek) / np.sqrt(ocek), 0.0)
+
+    strana = DIMENZIJA // g
+    zone = []
+    for red in range(g):
+        for kol in range(g):
+            if not aktivne[red, kol]:
+                continue
+            pocetak = int(hilbert_d(kol * strana, red * strana)) // (strana * strana) * (strana * strana)
+            zone.append({
+                "red": red, "kol": kol,
+                "kombinacija": int(kap[red, kol]),
+                "rang_od": pocetak,
+                "rang_do": pocetak + int(kap[red, kol]) - 1,
+                "posmatrano": int(obs[red, kol]),
+                "ocekivano": round(float(ocek[red, kol]), 3),
+                "odstupanje": round(float(odstupanje[red, kol]), 3),   # (o - e) / √e
+            })
+    return {
+        "strana": int(g),
+        "broj_zona": int(aktivne.sum()),
+        "praznih_zona": int(g * g - aktivne.sum()),
+        "velicina_zone": strana * strana,
+        "broj": n,
+        "chi2": round(hi2, 3),
+        "df": df,
+        "p": p,
+        "min_ocekivano": round(min_ocek, 2),
+        "prosek_ocekivano": round(n / int(aktivne.sum()), 2) if n else 0.0,
+        "dovoljno_podataka": dovoljno,
+        "max_odstupanje": round(float(np.abs(odstupanje).max()), 3) if n else 0.0,
+        "zone": zone,
+    }

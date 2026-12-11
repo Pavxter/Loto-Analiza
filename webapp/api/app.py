@@ -1190,6 +1190,37 @@ def api_mapa_skokovi(granica: int | None = None, seed: int = mapa.SEED_KONTROLE)
     }
 
 
+@app.get("/api/mapa/zone")
+def api_mapa_zone(strana: int = mapa.PODRAZUMEVANA_STRANA_ZONA, granica: int | None = None,
+                  seed: int = mapa.SEED_KONTROLE):
+    """Test ravnomernosti: hi-kvadrat nad zonama mape, stvarno vs. kontrolno.
+
+    Ovo je test pristrasnosti bubnja, ne predviđanje: ako je izvlačenje
+    ravnomerno, kola padaju u zone srazmerno njihovoj veličini. Kontrolni set
+    (isti broj slučajnih kombinacija) pokazuje kako izgleda „ispravan" ishod.
+    """
+    if strana not in mapa.STRANE_ZONA:
+        raise HTTPException(400, f"Broj zona po strani mora biti jedan od {list(mapa.STRANE_ZONA)}.")
+    conn = baza.konekcija()
+    try:
+        izvucena = razlicitost.istorija_iz_conn(conn)
+    finally:
+        conn.close()
+    if granica is not None:
+        izvucena = [(kolo, br) for kolo, br in izvucena if kolo <= granica]
+    rangovi = [mapa.rang(br) for _kolo, br in izvucena]
+    kontrolni = mapa.slucajni_rangovi(len(rangovi), seed)
+    return {
+        "granica": granica,
+        "seed": int(seed),
+        "dimenzija": mapa.DIMENZIJA,
+        "ukupno_kombinacija": mapa.UKUPNO_KOMBINACIJA,
+        "strane": list(mapa.STRANE_ZONA),
+        "stvarno": mapa.test_ravnomernosti(rangovi, strana),
+        "slucajno": mapa.test_ravnomernosti(kontrolni, strana),
+    }
+
+
 @app.get("/api/mapa/rang")
 def api_mapa_rang(brojevi: str):
     """„Gde je moj tiket": 7 brojeva -> rang, ćelija na mapi i isti detalj."""
