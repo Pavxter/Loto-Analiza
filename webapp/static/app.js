@@ -188,6 +188,148 @@ function app() {
       if (f) f();
     },
 
+    // ---------- Test haosa (Ljapunov, Takens, predviđanje najbližim susedima) ----------
+    async ucitajHaos(osvezi = false) {
+      const h = this.haos;
+      if (h.podaci && !osvezi && h.podaci.serija === h.serija && h.podaci.m === h.m) {
+        this.$nextTick(() => this.crtajHaos());
+        return;
+      }
+      h.radi = true;
+      try {
+        const d = await jget(`/api/haos?serija=${h.serija}&m=${h.m}`);
+        d.m = h.m;
+        h.podaci = d;
+        this.$nextTick(() => this.crtajHaos());
+      } catch (e) { this.toast('Greška: ' + e.message, 'err'); }
+      finally { h.radi = false; }
+    },
+
+    haosDim(m) { if (this.haos.m !== m) { this.haos.m = m; this.ucitajHaos(); } },
+    haosPrikaz(p) { this.haos.prikaz = p; this.$nextTick(() => this.crtajHaos()); },
+
+    // Rezultat koji se trenutno prikazuje (loto ili Henonova mapa kao primer haosa).
+    haosT() {
+      const d = this.haos.podaci;
+      return d && d.ok ? d[this.haos.prikaz] : null;
+    },
+    haosJeLoto() { return this.haos.prikaz === 'loto'; },
+    haosP(p) { return p <= 0.025 ? 'p ≤ 0,025' : 'p = ' + this.grBroj(p, 3); },
+
+    crtajHaos(pokusaj = 0) {
+      const d = this.haos.podaci, t = this.haosT();
+      if (!t) return;
+      const el = document.getElementById('haos-ljap');
+      if (!el || !el.clientWidth) {
+        if (this.strana === 'haos' && pokusaj < 40) setTimeout(() => this.crtajHaos(pokusaj + 1), 50);
+        return;
+      }
+      const loto = this.haosJeLoto();
+      const boja = loto ? BOJE.vruc : BOJE.svez;
+      const ime = loto ? 'Izvučena kola' : 'Henonova mapa';
+      const tt = { trigger: 'axis', backgroundColor: '#1c2330', borderColor: '#262d3a', textStyle: { color: '#e6edf3' },
+                   valueFormatter: v => v == null ? '—' : this.grBroj(v, 3) };
+      const leg = { top: 0, textStyle: { color: BOJE.tekst }, data: [ime, 'Surogati (prosek)'] };
+      // Pojas surogata 5–95 %: donja ivica nevidljiva, gornja kao naslagana površina.
+      const pojas = (s) => [
+        { name: 'od', type: 'line', data: s.od, stack: 'pojas', symbol: 'none', lineStyle: { opacity: 0 }, tooltip: { show: false } },
+        { name: 'Surogati 5–95 %', type: 'line', data: s.do.map((v, i) => v == null || s.od[i] == null ? null : v - s.od[i]),
+          stack: 'pojas', symbol: 'none', lineStyle: { opacity: 0 }, areaStyle: { color: 'rgba(154,167,181,.22)' }, tooltip: { show: false } },
+        { name: 'Surogati (prosek)', type: 'line', data: s.prosek, symbol: 'none', lineStyle: { color: BOJE.tekst, type: 'dashed' }, itemStyle: { color: BOJE.tekst } },
+      ];
+      const glavna = (podaci) => ({ name: ime, type: 'line', data: podaci, symbolSize: 6, lineStyle: { color: boja, width: 2.5 }, itemStyle: { color: boja } });
+
+      // 1. Ljapunov: prosečan ln rastojanja suseda po koracima.
+      const L = t.ljapunov;
+      crtaj('haos-ljap', {
+        ...bazaOpcija(), tooltip: tt, legend: leg, grid: { left: 58, right: 16, top: 34, bottom: 40 },
+        xAxis: { type: 'category', data: L.koraci, name: 'korak (kola)', nameLocation: 'middle', nameGap: 26 },
+        yAxis: { type: 'value', name: 'ln rastojanja', nameLocation: 'middle', nameGap: 36, scale: true, splitLine: { lineStyle: { color: BOJE.mreza } } },
+        series: [...pojas(L.surogati), glavna(L.kriva)],
+      });
+
+      // 2. Korelaciona dimenzija prema dimenziji ugrađivanja; dijagonala D2 = m je „čist šum".
+      const D = t.dimenzija;
+      crtaj('haos-dim', {
+        ...bazaOpcija(), tooltip: tt, legend: { ...leg, data: [ime, 'Surogati (prosek)', 'D2 = m'] },
+        grid: { left: 54, right: 16, top: 34, bottom: 40 },
+        xAxis: { type: 'category', data: D.m, name: 'dimenzija ugrađivanja m', nameLocation: 'middle', nameGap: 26 },
+        yAxis: { type: 'value', name: 'dimenzija D2', nameLocation: 'middle', nameGap: 30, min: 0, splitLine: { lineStyle: { color: BOJE.mreza } } },
+        series: [...pojas(D.surogati),
+          { name: 'D2 = m', type: 'line', data: D.m, symbol: 'none', lineStyle: { color: BOJE.mreza, width: 1 }, itemStyle: { color: BOJE.mreza } },
+          glavna(D.d2)],
+      });
+
+      // 3. Greška prognoze po horizontu, sa dve referentne linije.
+      const P = t.predvidjanje;
+      crtaj('haos-pred', {
+        ...bazaOpcija(), tooltip: tt, legend: leg, grid: { left: 54, right: 16, top: 34, bottom: 40 },
+        xAxis: { type: 'category', data: P.horizonti.map(h => h === 1 ? '1 kolo' : h + ' kola'), name: 'koliko unapred', nameLocation: 'middle', nameGap: 26 },
+        yAxis: { type: 'value', name: 'greška (NRMSE)', nameLocation: 'middle', nameGap: 34, min: 0, max: v => Math.max(1.5, Math.ceil(v.max * 10) / 10), splitLine: { lineStyle: { color: BOJE.mreza } } },
+        series: [...pojas(P.surogati), {
+          ...glavna(P.nrmse),
+          markLine: { silent: true, symbol: 'none', label: { color: BOJE.tekst, formatter: p => p.name, position: 'insideEndTop' },
+            data: [{ name: 'uvek prosek', yAxis: P.prosek_pogadjanje, lineStyle: { color: BOJE.hladan, type: 'dotted' } },
+                   { name: 'nasumično pogađanje', yAxis: P.nasumicno_pogadjanje, lineStyle: { color: BOJE.neutralan, type: 'dotted' } }] } }],
+      });
+
+      // Fazni portret: x(t) prema x(t+1) — Takensova rekonstrukcija u 2 dimenzije.
+      const niz = loto ? d.niz : d.henon_niz;
+      const tacke = niz.slice(0, -1).map((v, i) => [v, niz[i + 1]]);
+      crtaj('haos-fazni', {
+        ...bazaOpcija(), grid: { left: 60, right: 16, top: 14, bottom: 40 },
+        tooltip: { trigger: 'item', backgroundColor: '#1c2330', borderColor: '#262d3a', textStyle: { color: '#e6edf3' },
+                   formatter: p => `x(t) = ${this.grBroj(p.data[0], loto ? 0 : 3)}<br>x(t+1) = ${this.grBroj(p.data[1], loto ? 0 : 3)}` },
+        xAxis: { type: 'value', name: 'x(t)', nameLocation: 'middle', nameGap: 26, scale: true, splitLine: { show: false } },
+        yAxis: { type: 'value', name: 'x(t+1)', nameLocation: 'middle', nameGap: 38, scale: true, splitLine: { lineStyle: { color: BOJE.mreza } } },
+        series: [{ type: 'scatter', data: tacke, symbolSize: loto ? 4 : 2.5, itemStyle: { color: boja, opacity: 0.55 }, large: true }],
+      });
+    },
+
+    haosRecenicaLjap() {
+      const t = this.haosT(); if (!t) return '';
+      const L = t.ljapunov, ls = L.lambda_surogati;
+      const osnova = `Nagib (koraci 1–${L.fit_koraci}) je λ = ${this.grBroj(L.lambda, 3)} po kolu; izmešani nizovi daju `
+        + `${this.grBroj(ls.od, 3)} do ${this.grBroj(ls.do, 3)} (${this.haosP(L.p)}). `;
+      if (L.znacajno) return osnova + 'Rastojanje suseda raste brže nego kod šuma i to postepeno, korak po korak — potpis haosa: male razlike se eksponencijalno uvećavaju.';
+      return osnova + 'I šum daje pozitivan broj, jer se dva bliska stanja posle jednog-dva koraka raziđu na prosečno rastojanje. '
+        + 'Stvarni niz se ponaša isto kao njegove izmešane kopije, pa pozitivan eksponent ovde ne znači haos.';
+    },
+
+    haosRecenicaDim() {
+      const t = this.haosT(); if (!t) return '';
+      const D = t.dimenzija, mx = D.m[D.m.length - 1];
+      const osnova = `Za m = ${mx} procena je ${this.grBroj(D.d2_max_m, 2)}, a izmešani nizovi daju `
+        + `${this.grBroj(D.surogati.od[D.m.length - 1], 2)} do ${this.grBroj(D.surogati.do[D.m.length - 1], 2)} (${this.haosP(D.p)}). `;
+      if (D.zasicena && D.znacajno) return osnova + 'Kriva se zaravnila: dodavanje dimenzija ne dodaje strukturu, pa tačke leže na atraktoru niske dimenzije. Takensova rekonstrukcija je uspela.';
+      return osnova + 'Kriva raste zajedno sa m i ne zasićuje se: tačke popunjavaju svaki prostor u koji ih stavimo, kao šum. Nema atraktora koji bi se rekonstruisao.';
+    },
+
+    haosRecenicaPred() {
+      const t = this.haosT(); if (!t) return '';
+      const P = t.predvidjanje, n = P.nrmse;
+      const osnova = `Greška za 1 kolo unapred je ${this.grBroj(n[0], 2)} (izmešano: ${this.grBroj(P.surogati.od[0], 2)}–${this.grBroj(P.surogati.do[0], 2)}, ${this.haosP(P.p)}), `
+        + `za ${P.horizonti.length} kola ${this.grBroj(n[n.length - 1], 2)}. `;
+      if (P.znacajno && n[0] < 0.8) return osnova + 'Kratkoročna prognoza je daleko bolja od pogađanja, a greška raste sa horizontom — tačno ono što haos dopušta: kratkoročno može, dugoročno ne.';
+      return osnova + 'Sve je oko 1, tj. kao da se uvek pogađa prosek, i ne zavisi od toga koliko daleko gledamo: '
+        + 'najsličnija prošla stanja ne govore ništa o tome šta sledi. Nema ni kratkoročne predvidljivosti.';
+    },
+
+    haosZakljucak() {
+      const t = this.haosT(); if (!t) return '';
+      const z = t.broj_znacajnih;
+      if (!this.haosJeLoto()) {
+        return t.haos
+          ? 'Henonova mapa prolazi sva tri testa: pozitivan eksponent iznad surogata, dimenzija koja se zasićuje i dobra kratkoročna prognoza. Ovako izgleda pravi haos — uporedi sa lotom.'
+          : `Henonova mapa je prošla ${z} od 3 testa sa ovom dimenzijom ugrađivanja.`;
+      }
+      if (t.haos) return 'Niz prolazi sva tri testa — neočekivano za loto. Pre bilo kakvog zaključka proveri unos podataka i ponovi sa drugom serijom i dimenzijom.';
+      if (z === 0) return 'Nema znakova haosa: po sva tri testa izvučena kola se ne razlikuju od iste serije nasumično izmešane. '
+        + 'Redosled kola ne nosi informaciju, što znači da nema ni determinističkog haosa ni kratkoročne predvidljivosti — kao što se i očekuje od ispravnog bubnja.';
+      return `Samo ${z} od 3 testa odstupa od izmešanih nizova, a haos traži sva tri zajedno (i zasićenje dimenzije). `
+        + 'Pri pragu 0,05 jedan „pogodak" od tri očekuje se slučajno u otprilike svakom sedmom pokušaju; proveri sa drugom serijom ili dimenzijom pre nego što mu poveruješ.';
+    },
+
     toast(tekst, tip = '') {
       const id = Date.now() + Math.random();
       this.toasts.push({ id, tekst, tip });
@@ -863,149 +1005,6 @@ function app() {
         + 'Dužina skoka je druga mera razlike dva uzastopna kola, pa je ovo isti test kao na '
         + 'strani „Različitost", samo u drugom obliku: dok se dve raspodele poklapaju, kola se '
         + 'po mapi pomeraju isto kao slučajan izbor.';
-    },
-
-    // ---------- Test haosa (Ljapunov, Takens, predviđanje najbližim susedima) ----------
-    async ucitajHaos(osvezi = false) {
-      const h = this.haos;
-      if (h.podaci && !osvezi && h.podaci.serija === h.serija && h.podaci.m === h.m) {
-        this.$nextTick(() => this.crtajHaos());
-        return;
-      }
-      h.radi = true;
-      try {
-        const d = await jget(`/api/haos?serija=${h.serija}&m=${h.m}`);
-        d.m = h.m;
-        h.podaci = d;
-        this.$nextTick(() => this.crtajHaos());
-      } catch (e) { this.toast('Greška: ' + e.message, 'err'); }
-      finally { h.radi = false; }
-    },
-
-    haosSerija(s) { if (this.haos.serija !== s) { this.haos.serija = s; this.ucitajHaos(); } },
-    haosDim(m) { if (this.haos.m !== m) { this.haos.m = m; this.ucitajHaos(); } },
-    haosPrikaz(p) { this.haos.prikaz = p; this.$nextTick(() => this.crtajHaos()); },
-
-    // Rezultat koji se trenutno prikazuje (loto ili Henonova mapa kao primer haosa).
-    haosT() {
-      const d = this.haos.podaci;
-      return d && d.ok ? d[this.haos.prikaz] : null;
-    },
-    haosJeLoto() { return this.haos.prikaz === 'loto'; },
-    haosP(p) { return p <= 0.025 ? 'p ≤ 0,025' : 'p = ' + this.grBroj(p, 3); },
-
-    crtajHaos(pokusaj = 0) {
-      const d = this.haos.podaci, t = this.haosT();
-      if (!t) return;
-      const el = document.getElementById('haos-ljap');
-      if (!el || !el.clientWidth) {
-        if (this.strana === 'haos' && pokusaj < 40) setTimeout(() => this.crtajHaos(pokusaj + 1), 50);
-        return;
-      }
-      const loto = this.haosJeLoto();
-      const boja = loto ? BOJE.vruc : BOJE.svez;
-      const ime = loto ? 'Izvučena kola' : 'Henonova mapa';
-      const tt = { trigger: 'axis', backgroundColor: '#1c2330', borderColor: '#262d3a', textStyle: { color: '#e6edf3' },
-                   valueFormatter: v => v == null ? '—' : this.grBroj(v, 3) };
-      const leg = { top: 0, textStyle: { color: BOJE.tekst }, data: [ime, 'Surogati (prosek)'] };
-      // Pojas surogata 5–95 %: donja ivica nevidljiva, gornja kao naslagana površina.
-      const pojas = (s) => [
-        { name: 'od', type: 'line', data: s.od, stack: 'pojas', symbol: 'none', lineStyle: { opacity: 0 }, tooltip: { show: false } },
-        { name: 'Surogati 5–95 %', type: 'line', data: s.do.map((v, i) => v == null || s.od[i] == null ? null : v - s.od[i]),
-          stack: 'pojas', symbol: 'none', lineStyle: { opacity: 0 }, areaStyle: { color: 'rgba(154,167,181,.22)' }, tooltip: { show: false } },
-        { name: 'Surogati (prosek)', type: 'line', data: s.prosek, symbol: 'none', lineStyle: { color: BOJE.tekst, type: 'dashed' }, itemStyle: { color: BOJE.tekst } },
-      ];
-      const glavna = (podaci) => ({ name: ime, type: 'line', data: podaci, symbolSize: 6, lineStyle: { color: boja, width: 2.5 }, itemStyle: { color: boja } });
-
-      // 1. Ljapunov: prosečan ln rastojanja suseda po koracima.
-      const L = t.ljapunov;
-      crtaj('haos-ljap', {
-        ...bazaOpcija(), tooltip: tt, legend: leg, grid: { left: 58, right: 16, top: 34, bottom: 40 },
-        xAxis: { type: 'category', data: L.koraci, name: 'korak (kola)', nameLocation: 'middle', nameGap: 26 },
-        yAxis: { type: 'value', name: 'ln rastojanja', nameLocation: 'middle', nameGap: 36, scale: true, splitLine: { lineStyle: { color: BOJE.mreza } } },
-        series: [...pojas(L.surogati), glavna(L.kriva)],
-      });
-
-      // 2. Korelaciona dimenzija prema dimenziji ugrađivanja; dijagonala D2 = m je „čist šum".
-      const D = t.dimenzija;
-      crtaj('haos-dim', {
-        ...bazaOpcija(), tooltip: tt, legend: { ...leg, data: [ime, 'Surogati (prosek)', 'D2 = m'] },
-        grid: { left: 54, right: 16, top: 34, bottom: 40 },
-        xAxis: { type: 'category', data: D.m, name: 'dimenzija ugrađivanja m', nameLocation: 'middle', nameGap: 26 },
-        yAxis: { type: 'value', name: 'dimenzija D2', nameLocation: 'middle', nameGap: 30, min: 0, splitLine: { lineStyle: { color: BOJE.mreza } } },
-        series: [...pojas(D.surogati),
-          { name: 'D2 = m', type: 'line', data: D.m, symbol: 'none', lineStyle: { color: BOJE.mreza, width: 1 }, itemStyle: { color: BOJE.mreza } },
-          glavna(D.d2)],
-      });
-
-      // 3. Greška prognoze po horizontu, sa dve referentne linije.
-      const P = t.predvidjanje;
-      crtaj('haos-pred', {
-        ...bazaOpcija(), tooltip: tt, legend: leg, grid: { left: 54, right: 16, top: 34, bottom: 40 },
-        xAxis: { type: 'category', data: P.horizonti.map(h => h === 1 ? '1 kolo' : h + ' kola'), name: 'koliko unapred', nameLocation: 'middle', nameGap: 26 },
-        yAxis: { type: 'value', name: 'greška (NRMSE)', nameLocation: 'middle', nameGap: 34, min: 0, max: v => Math.max(1.5, Math.ceil(v.max * 10) / 10), splitLine: { lineStyle: { color: BOJE.mreza } } },
-        series: [...pojas(P.surogati), {
-          ...glavna(P.nrmse),
-          markLine: { silent: true, symbol: 'none', label: { color: BOJE.tekst, formatter: p => p.name, position: 'insideEndTop' },
-            data: [{ name: 'uvek prosek', yAxis: P.prosek_pogadjanje, lineStyle: { color: BOJE.hladan, type: 'dotted' } },
-                   { name: 'nasumično pogađanje', yAxis: P.nasumicno_pogadjanje, lineStyle: { color: BOJE.neutralan, type: 'dotted' } }] } }],
-      });
-
-      // Fazni portret: x(t) prema x(t+1) — Takensova rekonstrukcija u 2 dimenzije.
-      const niz = loto ? d.niz : d.henon_niz;
-      const tacke = niz.slice(0, -1).map((v, i) => [v, niz[i + 1]]);
-      crtaj('haos-fazni', {
-        ...bazaOpcija(), grid: { left: 60, right: 16, top: 14, bottom: 40 },
-        tooltip: { trigger: 'item', backgroundColor: '#1c2330', borderColor: '#262d3a', textStyle: { color: '#e6edf3' },
-                   formatter: p => `x(t) = ${this.grBroj(p.data[0], loto ? 0 : 3)}<br>x(t+1) = ${this.grBroj(p.data[1], loto ? 0 : 3)}` },
-        xAxis: { type: 'value', name: 'x(t)', nameLocation: 'middle', nameGap: 26, scale: true, splitLine: { show: false } },
-        yAxis: { type: 'value', name: 'x(t+1)', nameLocation: 'middle', nameGap: 38, scale: true, splitLine: { lineStyle: { color: BOJE.mreza } } },
-        series: [{ type: 'scatter', data: tacke, symbolSize: loto ? 4 : 2.5, itemStyle: { color: boja, opacity: 0.55 }, large: true }],
-      });
-    },
-
-    haosRecenicaLjap() {
-      const t = this.haosT(); if (!t) return '';
-      const L = t.ljapunov, ls = L.lambda_surogati;
-      const osnova = `Nagib (koraci 1–${L.fit_koraci}) je λ = ${this.grBroj(L.lambda, 3)} po kolu; izmešani nizovi daju `
-        + `${this.grBroj(ls.od, 3)} do ${this.grBroj(ls.do, 3)} (${this.haosP(L.p)}). `;
-      if (L.znacajno) return osnova + 'Rastojanje suseda raste brže nego kod šuma i to postepeno, korak po korak — potpis haosa: male razlike se eksponencijalno uvećavaju.';
-      return osnova + 'I šum daje pozitivan broj, jer se dva bliska stanja posle jednog-dva koraka raziđu na prosečno rastojanje. '
-        + 'Stvarni niz se ponaša isto kao njegove izmešane kopije, pa pozitivan eksponent ovde ne znači haos.';
-    },
-
-    haosRecenicaDim() {
-      const t = this.haosT(); if (!t) return '';
-      const D = t.dimenzija, mx = D.m[D.m.length - 1];
-      const osnova = `Za m = ${mx} procena je ${this.grBroj(D.d2_max_m, 2)}, a izmešani nizovi daju `
-        + `${this.grBroj(D.surogati.od[D.m.length - 1], 2)} do ${this.grBroj(D.surogati.do[D.m.length - 1], 2)} (${this.haosP(D.p)}). `;
-      if (D.zasicena && D.znacajno) return osnova + 'Kriva se zaravnila: dodavanje dimenzija ne dodaje strukturu, pa tačke leže na atraktoru niske dimenzije. Takensova rekonstrukcija je uspela.';
-      return osnova + 'Kriva raste zajedno sa m i ne zasićuje se: tačke popunjavaju svaki prostor u koji ih stavimo, kao šum. Nema atraktora koji bi se rekonstruisao.';
-    },
-
-    haosRecenicaPred() {
-      const t = this.haosT(); if (!t) return '';
-      const P = t.predvidjanje, n = P.nrmse;
-      const osnova = `Greška za 1 kolo unapred je ${this.grBroj(n[0], 2)} (izmešano: ${this.grBroj(P.surogati.od[0], 2)}–${this.grBroj(P.surogati.do[0], 2)}, ${this.haosP(P.p)}), `
-        + `za ${P.horizonti.length} kola ${this.grBroj(n[n.length - 1], 2)}. `;
-      if (P.znacajno && n[0] < 0.8) return osnova + 'Kratkoročna prognoza je daleko bolja od pogađanja, a greška raste sa horizontom — tačno ono što haos dopušta: kratkoročno može, dugoročno ne.';
-      return osnova + 'Sve je oko 1, tj. kao da se uvek pogađa prosek, i ne zavisi od toga koliko daleko gledamo: '
-        + 'najsličnija prošla stanja ne govore ništa o tome šta sledi. Nema ni kratkoročne predvidljivosti.';
-    },
-
-    haosZakljucak() {
-      const t = this.haosT(); if (!t) return '';
-      const z = t.broj_znacajnih;
-      if (!this.haosJeLoto()) {
-        return t.haos
-          ? 'Henonova mapa prolazi sva tri testa: pozitivan eksponent iznad surogata, dimenzija koja se zasićuje i dobra kratkoročna prognoza. Ovako izgleda pravi haos — uporedi sa lotom.'
-          : `Henonova mapa je prošla ${z} od 3 testa sa ovom dimenzijom ugrađivanja.`;
-      }
-      if (t.haos) return 'Niz prolazi sva tri testa — neočekivano za loto. Pre bilo kakvog zaključka proveri unos podataka i ponovi sa drugom serijom i dimenzijom.';
-      if (z === 0) return 'Nema znakova haosa: po sva tri testa izvučena kola se ne razlikuju od iste serije nasumično izmešane. '
-        + 'Redosled kola ne nosi informaciju, što znači da nema ni determinističkog haosa ni kratkoročne predvidljivosti — kao što se i očekuje od ispravnog bubnja.';
-      return `Samo ${z} od 3 testa odstupa od izmešanih nizova, a haos traži sva tri zajedno (i zasićenje dimenzije). `
-        + 'Pri pragu 0,05 jedan „pogodak" od tri očekuje se slučajno u otprilike svakom sedmom pokušaju; proveri sa drugom serijom ili dimenzijom pre nego što mu poveruješ.';
     },
 
     mapaOtvoriKolo(kolo) {
