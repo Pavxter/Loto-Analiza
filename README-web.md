@@ -69,8 +69,9 @@ Redosledom kako se pojavljuju u aplikaciji (detaljan opis svake je u `FUNKCIJE.m
 4a. **Test haosa** — da li niz kola pokazuje deterministički haos: Ljapunovljev eksponent
    (Rosenstein), Takensova rekonstrukcija i korelaciona dimenzija, kratkoročno predviđanje
    najbližim susedima. Sve naspram izmešanih surogata, uz Henonovu mapu kao primer haosa.
-4b. **Laboratorija modela** — statistika (A), numerologija (B) i hibrid (C) kroz celu istoriju
-   (walk-forward) naspram slučajne kontrole: pogoci, tačna p-vrednost, Holmova korekcija.
+4b. **Laboratorija modela** — statistika (A), numerologija (B), hibrid (C) i tri ciklusa (D)
+   kroz celu istoriju (walk-forward) naspram slučajne kontrole: pogoci, tačna p-vrednost,
+   Holmova korekcija; testovi redosleda izvlačenja i entropije; raspored budućih kola.
 5. **Različitost** — koliko se izvučene kombinacije preklapaju vs. teorijska slučajnost
    (rekordi, uzastopna/svi parovi, profil vs. sadržaj, ko-okurencija).
 6. **Rangiranje** — brojevi rangirani metodom Frekvencija / Bajes / Hibrid.

@@ -14,6 +14,7 @@ import pandas as pd
 from fastapi import FastAPI, HTTPException, UploadFile, File
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from typing import Optional
 from pydantic import BaseModel
 
 from webapp.core import (konfig, baza, analitika, rangiranje, generator, bektest,
@@ -1263,10 +1264,11 @@ def api_haos(serija: str = "zbir", m: int = haos.PODRAZUMEVANO_M):
 # ---------------------------------------------------------------------------
 
 @app.get("/api/laboratorija")
-def api_laboratorija(datum: str = ""):
-    """Walk-forward kroz celu istoriju za modele A, B, C i slučajnu kontrolu, plus
-    predlog svakog modela za sledeće kolo (datum sledećeg izvlačenja, podrazumevano danas).
-    Test se pamti dok se podaci ne promene; predlog se računa uvek."""
+def api_laboratorija(kolo: Optional[int] = None, datum: str = ""):
+    """Walk-forward kroz celu istoriju za modele A–D i slučajnu kontrolu, testovi
+    redosleda izvlačenja i entropije, plus predlog svakog modela za kolo `kolo`
+    (podrazumevano prvo iz rasporeda, inače procena). Test se pamti dok se podaci
+    ne promene; predlog se računa uvek."""
     if datum and not laboratorija.parsiraj_datum(datum):
         raise HTTPException(400, "Datum mora biti u obliku GGGG-MM-DD.")
     conn = baza.konekcija()
@@ -1274,13 +1276,57 @@ def api_laboratorija(datum: str = ""):
         ist = laboratorija.istorija_iz_conn(conn)
     finally:
         conn.close()
+    rasp = _raspored()
     kljuc = ("laboratorija", _kes().get("verzija", 0))
     if kljuc not in _kes():
-        _kes()[kljuc] = laboratorija.analiza(ist, datum or None)
+        _kes()[kljuc] = laboratorija.analiza(ist, raspored=rasp)
     rez = dict(_kes()[kljuc])
     if rez.get("ok"):
-        rez["predlog"] = laboratorija.predlog(ist, datum or None)
+        rez["predlog"] = laboratorija.predlog(ist, kolo, datum or None, rasp)
     return rez
+
+
+def _raspored():
+    """Raspored budućih kola je jedan za obe igre (ista numeracija), u bazi Lota."""
+    conn = _konekcija_tiketa()
+    try:
+        return laboratorija.raspored_iz_conn(conn)
+    finally:
+        conn.close()
+
+
+class RasporedUnos(BaseModel):
+    tekst: str
+
+
+@app.get("/api/laboratorija/raspored")
+def api_raspored():
+    return [{"kolo": k, "datum": d} for k, d in _raspored()]
+
+
+@app.post("/api/laboratorija/raspored")
+def api_raspored_dodaj(z: RasporedUnos):
+    stavke, greske = laboratorija.citaj_raspored(z.tekst)
+    if greske:
+        raise HTTPException(400, "Neispravni redovi: " + "; ".join(greske[:5]))
+    if not stavke:
+        raise HTTPException(400, "Nema nijednog reda za upis.")
+    conn = _konekcija_tiketa()
+    try:
+        upisano = laboratorija.upisi_raspored(conn, stavke)
+    finally:
+        conn.close()
+    return {"upisano": upisano}
+
+
+@app.delete("/api/laboratorija/raspored/{kolo}")
+def api_raspored_obrisi(kolo: int):
+    conn = _konekcija_tiketa()
+    try:
+        laboratorija.obrisi_raspored(conn, kolo)
+    finally:
+        conn.close()
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------------------

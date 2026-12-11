@@ -103,8 +103,9 @@ body {
 .g-2 { grid-template-columns: repeat(2, 1fr); }
 .g-3 { grid-template-columns: repeat(3, 1fr); }
 .g-4 { grid-template-columns: repeat(4, 1fr); }
-@media (max-width: 1050px) { .g-3, .g-4 { grid-template-columns: repeat(2, 1fr); } }
-@media (max-width: 720px) { .g-2, .g-3, .g-4 { grid-template-columns: 1fr; } }
+.g-5 { grid-template-columns: repeat(5, 1fr); }
+@media (max-width: 1050px) { .g-3, .g-4, .g-5 { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 720px) { .g-2, .g-3, .g-4, .g-5 { grid-template-columns: 1fr; } }
 
 /* Uski ekran: isti meni (.sidebar) postaje fioka s leve strane; otvara je ☰ u topbar-u.
    visibility kasni za transform-om da zatvorena fioka ne bi primala fokus tastaturom. */

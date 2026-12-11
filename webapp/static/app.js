@@ -148,7 +148,8 @@ function app() {
     sekv: { stanje: null, istorija: null, radi: false, ucitano: false,
             tiket: null, tiketFilteri: false, otvoriZasto: false },
     haos: { podaci: null, serija: 'zbir', m: 3, radi: false, prikaz: 'loto', otvoriKako: false },
-    lab: { podaci: null, radi: false, datum: new Date().toISOString().slice(0, 10), otvoriKako: false, otvoriSkor: false },
+    lab: { podaci: null, radi: false, kolo: null, datum: '', otvoriKako: false, otvoriSkor: false,
+           eProzor: 50, rasporedTekst: '', otvoriRaspored: false },
 
     aktivna() { return this.strane.find(s => s.id === this.strana) || this.strane[0]; },
     nazivIgre() { return (this.igre.find(g => g.id === this.igra) || this.igre[0]).naziv; },
@@ -339,16 +340,52 @@ function app() {
     // ---------- Laboratorija modela (A statistika, B numerologija, C hibrid, K slučajno) ----------
     async ucitajLab() {
       const l = this.lab;
-      l.radi = !l.podaci;     // promena datuma ne gasi stranu, samo osveži predlog
+      l.radi = !l.podaci;     // promena kola ili datuma ne gasi stranu, samo osveži predlog
       try {
-        l.podaci = await jget(`/api/laboratorija?datum=${encodeURIComponent(l.datum || '')}`);
+        const q = new URLSearchParams();
+        if (l.kolo) q.set('kolo', l.kolo);
+        if (l.datum) q.set('datum', l.datum);
+        l.podaci = await jget(`/api/laboratorija?${q}`);
+        const k = l.podaci.predlog && l.podaci.predlog.kontekst;
+        if (k) { l.kolo = k.kolo; l.datum = k.datum; }
         this.$nextTick(() => this.crtajLab());
       } catch (e) { this.toast('Greška: ' + e.message, 'err'); }
       finally { l.radi = false; }
     },
 
-    labModeli() { return ['A', 'B', 'C', 'K']; },
-    labBoja(m) { return { A: BOJE.hladan, B: '#c77dff', C: BOJE.svez, K: BOJE.neutralan }[m]; },
+    labModeli() { return ['A', 'B', 'C', 'D', 'K']; },
+    labBoja(m) { return { A: BOJE.hladan, B: '#c77dff', C: BOJE.svez, D: BOJE.vruc, K: BOJE.neutralan }[m]; },
+    // Izbor kola iz rasporeda: datum dolazi iz rasporeda (server), ne iz polja.
+    labIzaberiKolo(k) { this.lab.kolo = +k; this.lab.datum = ''; this.ucitajLab(); },
+    labPromeniDatum() { this.ucitajLab(); },
+    labIzvorDatuma() {
+      const p = this.lab.podaci && this.lab.podaci.predlog; if (!p) return '';
+      return { raspored: 'datum iz rasporeda', uneto: 'datum unet ručno', procena: 'procena: sledeći utorak ili petak — unesi raspored za tačan datum' }[p.izvor_datuma];
+    },
+    async labDodajRaspored() {
+      try {
+        const r = await jsend('/api/laboratorija/raspored', 'POST', { tekst: this.lab.rasporedTekst });
+        this.toast(`Upisano kola u raspored: ${r.upisano}`, 'ok');
+        this.lab.rasporedTekst = ''; this.lab.kolo = null; this.lab.datum = '';
+        this.ucitajLab();
+      } catch (e) { this.toast('Greška: ' + e.message, 'err'); }
+    },
+    async labObrisiRaspored(kolo) {
+      try {
+        await jsend(`/api/laboratorija/raspored/${kolo}`, 'DELETE');
+        if (this.lab.kolo === kolo) { this.lab.kolo = null; this.lab.datum = ''; }
+        this.ucitajLab();
+      } catch (e) { this.toast('Greška: ' + e.message, 'err'); }
+    },
+    labRedosled(cilj) {
+      const d = this.lab.podaci; if (!d || !d.ok) return [];
+      return d.redosled.redovi.filter(r => r.cilj === cilj);
+    },
+    labEntropija() {
+      const d = this.lab.podaci; if (!d || !d.ok) return null;
+      return d.entropija.prozori.find(e => e.prozor === this.lab.eProzor) || d.entropija.prozori[0] || null;
+    },
+    labEProzor(w) { this.lab.eProzor = w; this.$nextTick(() => this.crtajLab()); },
     labR(m) { const d = this.lab.podaci; return d && d.ok ? d.rezultati[m] : null; },
     labP(p) { return p == null ? '—' : (p < 0.0001 ? '< 0,0001' : this.grBroj(p, 4)); },
 
@@ -392,6 +429,24 @@ function app() {
           { name: 'očekivano slučajno', type: 'line', data: d.pmf.map(p => +(100 * p).toFixed(2)), symbolSize: 7,
             lineStyle: { color: '#e6edf3', width: 1.5 }, itemStyle: { color: '#e6edf3' } }],
       });
+      // Entropija u kliznom prozoru, sa pojasom 5–95 % iz simuliranih ispravnih istorija.
+      const E = this.labEntropija();
+      if (E) {
+        const ravna = (v, naziv, tip) => ({ name: naziv, yAxis: v, lineStyle: { color: BOJE.tekst, type: tip } });
+        crtaj('lab-entropija', {
+          ...bazaOpcija(), tooltip: { ...tt, valueFormatter: v => v == null ? '—' : this.grBroj(v, 4) },
+          grid: { left: 62, right: 16, top: 20, bottom: 40 },
+          xAxis: { type: 'category', data: E.kola, name: 'kolo (kraj prozora)', nameLocation: 'middle', nameGap: 26 },
+          yAxis: { type: 'value', name: 'entropija (bitova)', nameLocation: 'middle', nameGap: 46, scale: true,
+                   min: v => +(Math.min(v.min, E.pojas.od) - 0.005).toFixed(3), max: v => +(Math.max(v.max, E.pojas.do) + 0.005).toFixed(3),
+                   splitLine: { lineStyle: { color: BOJE.mreza } } },
+          series: [{ name: 'Entropija', type: 'line', data: E.niz, symbol: 'none', lineStyle: { color: BOJE.accent, width: 1.5 },
+            itemStyle: { color: BOJE.accent },
+            markLine: { silent: true, symbol: 'none', label: { color: BOJE.tekst, formatter: p => p.name, position: 'insideEndTop' },
+              data: [ravna(E.pojas.do, 'slučajno 95 %', 'dotted'), ravna(E.pojas.medijana, 'slučajno medijana', 'dashed'),
+                     ravna(E.pojas.od, 'slučajno 5 %', 'dotted')] } }],
+        });
+      }
     },
 
     labZakljucak() {
@@ -401,18 +456,40 @@ function app() {
       if (!iznad.length) {
         return `Nijedan model ne pogađa više od slučajnog izbora. Kroz ${n} kola slučajan izbor u proseku pogađa `
           + `${this.grBroj(d.ocekivano, 3)} brojeva po kolu, a modeli: statistika ${this.grBroj(R.A.prosek, 3)}, `
-          + `numerologija ${this.grBroj(R.B.prosek, 3)}, hibrid ${this.grBroj(R.C.prosek, 3)}. Razlike su u granicama `
+          + `numerologija ${this.grBroj(R.B.prosek, 3)}, hibrid ${this.grBroj(R.C.prosek, 3)}, `
+          + `tri ciklusa ${this.grBroj(R.D.prosek, 3)}. Razlike su u granicama `
           + 'koje proizvodi sama slučajnost (vidi kontrolu). To je očekivan i validan rezultat: bubanj ne zna ni koji je datum '
           + 'ni šta je ranije izvučeno, pa ni numerologija ni istorija ne mogu da pomeru verovatnoću.';
       }
       const imena = iznad.map(m => d.modeli[m]).join(', ');
-      const bubanj = R.A.znacajno && (R.B.znacajno || R.C.znacajno)
+      const bubanj = R.A.znacajno && (R.B.znacajno || R.C.znacajno || R.D.znacajno)
         ? ' Pošto je i statistika iznad slučajnog, prvo proveri ravnomernost bubnja: ako bubanj favorizuje neke brojeve, '
           + 'i numerologija dobija višak samo zato što češće bira male brojeve (dan, mesec), bez ikakve veze sa datumom.'
         : '';
-      return `${imena}: više pogodaka nego što slučajnost dopušta i posle korekcije za tri testa. Pre nego što poveruješ, `
+      return `${imena}: više pogodaka nego što slučajnost dopušta i posle korekcije za četiri testa. Pre nego što poveruješ, `
         + 'pogledaj da li je višak stabilan u sve četiri četvrtine istorije i da li se ponavlja na novim kolima. Kod ispravnog bubnja '
         + 'ovo se očekuje u manje od 5 % ponavljanja eksperimenta.' + bubanj;
+    },
+
+    labZakljucakRedosleda() {
+      const d = this.lab.podaci; if (!d || !d.ok) return '';
+      const R = d.redosled;
+      if (!R.redosled_ok) return `Pažnja: ${R.sortiranih} kola je upisano rastuće, pa redosled izvlačenja verovatno nije sačuvan i ovi testovi ne važe.`;
+      const zn = R.redovi.filter(r => r.znacajno);
+      if (!zn.length) return 'Nijedna pozicija ne pokazuje vezu sa korenom datuma ili kola: prvi, drugi, … sedmi izvučeni broj ima isti koren kao datum '
+        + 'onoliko često koliko i slučajan broj (posle korekcije za 14 testova). Redosled izvlačenja ne nosi numerološku poruku.';
+      return 'Odstupanje posle korekcije: ' + zn.map(r => `${r.pozicija}. izvučeni i ${R.ciljevi[r.cilj]}`).join(', ')
+        + '. Proveri da li se ponavlja u novim kolima pre nego što mu poveruješ.';
+    },
+
+    labZakljucakEntropije() {
+      const d = this.lab.podaci; if (!d || !d.ok) return '';
+      const E = d.entropija;
+      if (!E.broj_znacajnih) return 'Entropija se kreće u granicama ispravnog bubnja u sva tri prozora: učestalosti nisu koncentrisanije nego što daje slučajnost, '
+        + 'niti se smenjuju „režimi" (kolebanje kroz vreme je kao u simulacijama). Nema ciklusa koje bi modeli mogli da prate.';
+      const st = [];
+      E.prozori.forEach(e => { if (e.nize) st.push(`niža entropija u prozoru od ${e.prozor} kola`); if (e.kolebljivije) st.push(`veće kolebanje u prozoru od ${e.prozor} kola`); });
+      return 'Odstupanje od ispravnog bubnja: ' + st.join(', ') + '. Niža entropija znači da neki brojevi izlaze češće; proveri ravnomernost na Mapi kombinacija.';
     },
 
     toast(tekst, tip = '') {
