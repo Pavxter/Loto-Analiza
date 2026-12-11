@@ -377,6 +377,23 @@ function app() {
         this.ucitajLab();
       } catch (e) { this.toast('Greška: ' + e.message, 'err'); }
     },
+    // Predlog za izabrano kolo → „Moji tiketi" (kolo i datum iz predloga, izvor lab:<model>).
+    async labOdigraj(modeli) {
+      const p = this.lab.podaci && this.lab.podaci.predlog; if (!p) return;
+      const k = p.kontekst;
+      let dodato = 0, vec = 0;
+      try {
+        for (const m of modeli) {
+          const d = await jsend('/api/odigrano', 'POST', {
+            brojevi: p.izbori[m], kolo: k.kolo, izvor: 'lab:' + m, loto_plus: this.odig.lotoPlus,
+            napomena: `Laboratorija, ${this.lab.podaci.modeli[m]}, datum ${k.datum}` });
+          if (d.dodato) dodato++; else vec++;
+        }
+        const plus = this.odig.lotoPlus ? ' (uz Loto plus)' : '';
+        this.toast(dodato ? `Upisano u Moje tikete za kolo ${this.formatKolo(k.kolo)}${plus}: ${dodato}` + (vec ? `, već upisano: ${vec}` : '')
+                          : 'Već je upisano za to kolo.', dodato ? 'ok' : 'warn');
+      } catch (e) { this.toast('Greška: ' + e.message, 'err'); }
+    },
     labRedosled(cilj) {
       const d = this.lab.podaci; if (!d || !d.ok) return [];
       return d.redosled.redovi.filter(r => r.cilj === cilj);
@@ -2505,7 +2522,8 @@ function app() {
     odigIzvor(izvor) {
       if (!izvor) return '';
       if (izvor.startsWith('prognoza:')) return 'Prognoza · ' + izvor.slice(9);
-      return { rucno: 'ručno', generator: 'Generator', sekv: 'Sekvencijalni', graditelj: 'Graditelj', uvoz: 'uvoz' }[izvor] || izvor;
+      if (izvor.startsWith('lab:')) return 'Laboratorija · ' + ({ K: 'kontrola' }[izvor.slice(4)] || 'Model ' + izvor.slice(4));
+      return { rucno: 'ručno', generator: 'Generator', sekv: 'Sekvencijalni', graditelj: 'Graditelj', uvoz: 'uvoz', laboratorija: 'Laboratorija' }[izvor] || izvor;
     },
 
     // ---------- PODACI ----------

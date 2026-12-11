@@ -41,9 +41,16 @@ def iz_csv(s):
     return [int(x) for x in s.split(",")] if s else []
 
 
+IZVORI_LABORATORIJE = ("A", "B", "C", "D", "K")    # modeli Laboratorije (laboratorija.MODELI)
+
+
 def ispravan_izvor(izvor):
-    """`prognoza:<metod>` je dozvoljen za bilo koji metod Prognoze."""
-    return izvor in IZVORI or (izvor or "").startswith("prognoza:")
+    """`prognoza:<metod>` je dozvoljen za bilo koji metod Prognoze, `lab:<model>` za
+    modele Laboratorije."""
+    izvor = izvor or ""
+    if izvor.startswith("lab:"):
+        return izvor[4:] in IZVORI_LABORATORIJE
+    return izvor in IZVORI or izvor.startswith("prognoza:")
 
 
 def ispravno_kolo(kolo):
@@ -301,8 +308,12 @@ def _test(redovi, osnova):
 
 
 def _grupa_izvora(izvor):
-    """Sve metode Prognoze su jedna grupa — inače bi Bonferroni rastao sa brojem metoda."""
-    return "prognoza" if (izvor or "").startswith("prognoza:") else (izvor or "rucno")
+    """Sve metode Prognoze su jedna grupa, kao i svi modeli Laboratorije — inače bi
+    Bonferroni rastao sa brojem metoda."""
+    izvor = izvor or "rucno"
+    if izvor.startswith("prognoza:"):
+        return "prognoza"
+    return "laboratorija" if izvor.startswith("lab:") else izvor
 
 
 def pregled(conn):
