@@ -741,6 +741,120 @@
         </template>
       </section>
 
+      <!-- ============ TEST HAOSA ============ -->
+      <section x-show="strana==='haos'">
+        <div class="card">
+          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:14px">
+            <div style="display:flex; align-items:center; gap:8px">
+              <span class="muted" style="font-size:12px">Niz:</span>
+              <select class="inp" style="max-width:260px" x-model="haos.serija" @change="ucitajHaos()" :disabled="haos.radi">
+                <template x-for="(naziv, id) in (haos.podaci ? haos.podaci.serije : {zbir: 'Zbir 7 brojeva'})" :key="id">
+                  <option :value="id" x-text="naziv" :selected="id === haos.serija"></option>
+                </template>
+              </select>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px">
+              <span class="muted" style="font-size:12px">Dimenzija ugrađivanja m:</span>
+              <div class="seg">
+                <template x-for="m in [2, 3, 4, 5, 6]" :key="m">
+                  <button :class="{active: haos.m===m}" :disabled="haos.radi" @click="haosDim(m)" x-text="m"></button>
+                </template>
+              </div>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px">
+              <span class="muted" style="font-size:12px">Prikaz:</span>
+              <div class="seg">
+                <template x-for="p in [['loto','Izvučena kola'],['henon','Primer haosa (Henon)']]" :key="p[0]">
+                  <button :class="{active: haos.prikaz===p[0]}" @click="haosPrikaz(p[0])" x-text="p[1]"></button>
+                </template>
+              </div>
+            </div>
+          </div>
+          <p class="hint" style="margin:10px 0 0">
+            Haos je <strong>deterministički</strong> sistem u kome svako stanje sledi iz prethodnog, ali male razlike brzo rastu.
+            Ako bi niz kola bio takav, imao bi tri potpisa: pozitivan Ljapunovljev eksponent, atraktor niske dimenzije koji se može
+            rekonstruisati iz samog niza (Takens) i dobru kratkoročnu prognozu. Sva tri se ovde porede sa
+            <strong>surogatima</strong> — istim nizom nasumično izmešanim. Mešanje čuva raspodelu vrednosti, a briše redosled,
+            jedino mesto gde bi haos mogao da postoji. Primer haosa (Henonova mapa iste dužine) pokazuje kako bi izgledao pozitivan nalaz.
+          </p>
+        </div>
+
+        <template x-if="haos.radi">
+          <div class="center-load"><div class="spinner"></div>Računam testove i surogate (do desetak sekundi)…</div>
+        </template>
+        <template x-if="!haos.radi && haos.podaci && !haos.podaci.ok">
+          <div class="card" style="margin-top:16px"><p class="muted" x-text="haos.podaci.poruka"></p></div>
+        </template>
+        <template x-if="!haos.radi && haosT()">
+          <div>
+            <div class="card" style="margin-top:16px">
+              <h3>Zaključak <span class="muted" style="font-weight:400; font-size:12px"
+                  x-text="'— ' + (haosJeLoto() ? haos.podaci.naziv + ', ' + haosT().n.toLocaleString('sr-RS') + ' kola' : 'Henonova mapa, ' + haosT().n.toLocaleString('sr-RS') + ' tačaka') + ', ' + haosT().broj_surogata + ' surogata'"></span></h3>
+              <div class="grid g-4" style="margin:10px 0">
+                <div class="kpi"><span class="label">Ljapunov</span><span class="value sm">
+                  <span class="tag" :class="haosT().ljapunov.znacajno ? 'warn' : 'ok'" x-text="haosT().ljapunov.znacajno ? 'Iznad šuma' : 'Kao šum'"></span></span></div>
+                <div class="kpi"><span class="label">Atraktor (Takens)</span><span class="value sm">
+                  <span class="tag" :class="haosT().dimenzija.zasicena && haosT().dimenzija.znacajno ? 'warn' : 'ok'"
+                        x-text="haosT().dimenzija.zasicena && haosT().dimenzija.znacajno ? 'Pronađen' : 'Nema ga'"></span></span></div>
+                <div class="kpi"><span class="label">Kratkoročna prognoza</span><span class="value sm">
+                  <span class="tag" :class="haosT().predvidjanje.znacajno ? 'warn' : 'ok'" x-text="haosT().predvidjanje.znacajno ? 'Moguća' : 'Kao pogađanje'"></span></span></div>
+                <div class="kpi"><span class="label">Haos</span><span class="value sm">
+                  <span class="tag" :class="haosT().haos ? 'warn' : 'ok'" x-text="haosT().haos ? 'Da' : 'Ne'"></span></span></div>
+              </div>
+              <p style="margin:0" x-text="haosZakljucak()"></p>
+            </div>
+
+            <div class="grid g-2" style="margin-top:16px">
+              <div class="card"><h3>1. Ljapunovljev eksponent</h3>
+                <p class="hint">Prosečan ln rastojanja dva najbliža stanja, korak po korak (Rosenstein). Kod haosa raste
+                  pravolinijski, nagib je eksponent; kod šuma skoči i odmah se zaravni.</p>
+                <div id="haos-ljap" class="chart"></div>
+                <p class="hint" style="margin:8px 0 0" x-text="haosRecenicaLjap()"></p>
+              </div>
+              <div class="card"><h3>2. Takensova rekonstrukcija — korelaciona dimenzija</h3>
+                <p class="hint">Od niza se prave vektori (x(t), x(t+1), …, x(t+m−1)) i meri koliko „prostora" tačke zauzimaju
+                  (Grassberger–Procaccia). Atraktor daje krivu koja se zaravni; šum prati dijagonalu.</p>
+                <div id="haos-dim" class="chart"></div>
+                <p class="hint" style="margin:8px 0 0" x-text="haosRecenicaDim()"></p>
+              </div>
+              <div class="card"><h3>3. Kratkoročno vs. dugoročno predviđanje</h3>
+                <p class="hint">Iz prvih 70 % kola traže se najsličnija stanja (<span x-text="haosT().predvidjanje.suseda"></span> suseda),
+                  a prognoza je prosek onoga što je posle njih usledilo; proverava se na poslednjih
+                  <span x-text="haosT().predvidjanje.test_kola"></span>. Greška 1 = uvek pogađati prosek.</p>
+                <div id="haos-pred" class="chart"></div>
+                <p class="hint" style="margin:8px 0 0" x-text="haosRecenicaPred()"></p>
+              </div>
+              <div class="card"><h3>Fazni portret: x(t) prema x(t+1)</h3>
+                <p class="hint">Takensova rekonstrukcija u 2 dimenzije: svaka tačka je jedno kolo i sledeće. Haos crta tanku
+                  krivu (atraktor); nezavisna kola daju bezobličan oblak.</p>
+                <div id="haos-fazni" class="chart"></div>
+              </div>
+            </div>
+
+            <div class="card" style="margin-top:16px">
+              <div class="coll-head" @click="haos.otvoriKako = !haos.otvoriKako">
+                <span class="caret" x-text="haos.otvoriKako ? '▾' : '▸'"></span>
+                <h3>Kako se čita i zašto loto ne bi trebalo da bude haotičan</h3>
+              </div>
+              <div x-show="haos.otvoriKako" x-cloak class="hint" style="margin-top:8px">
+                <p><strong>Pozitivan eksponent nije dokaz.</strong> Algoritam na čistom šumu takođe daje pozitivan broj: dva
+                  slučajno bliska stanja se već posle jednog koraka raziđu, a dok vektori ugrađivanja dele kola (prvih m koraka)
+                  krivulja još malo raste. Zato se gleda samo da li je stvarni niz iznad svojih surogata.</p>
+                <p><strong>Zasićenje dimenzije.</strong> Atraktor dimenzije D se vidi tek kad je m veće od ~2D, pa kriva
+                  prestane da raste. Sa ~1.400 kola procena ne može da ide mnogo iznad 2·log₁₀(N) ≈ 6, zato i šum na m = 8
+                  zaostaje za dijagonalom — isto se dešava i surogatima, pa je poređenje i dalje fer.</p>
+                <p><strong>p-vrednost</strong> je rang stvarnog niza među surogatima: sa 39 surogata najmanja moguća je
+                  1/40 = 0,025. „Haos: Da" traži da sva tri testa budu ispod 0,05 i da se dimenzija zasiti.</p>
+                <p><strong>Zašto se očekuje „Ne".</strong> Fizika jednog izvlačenja (kuglice u bubnju) jeste haotična, ali
+                  mi vidimo samo konačne brojeve, a bubanj se pre svakog kola meša iznova. Kolo ne nasleđuje stanje
+                  prethodnog, pa između kola nema dinamike koja bi mogla da bude haotična. Isti testovi na Henonovoj mapi
+                  pokazuju da metod radi kad haosa ima.</p>
+              </div>
+            </div>
+          </div>
+        </template>
+      </section>
+
       <!-- ============ RAZLIČITOST ============ -->
       <section x-show="strana==='razlicitost'">
         <template x-if="loading"><div class="center-load"><div class="spinner"></div>Računam preklapanja…</div></template>

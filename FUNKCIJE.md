@@ -799,6 +799,49 @@ signal kad bi ga bilo.
 
 ---
 
+## 14. Test haosa
+
+Proverava da li se niz kola ponaša kao **deterministički haos**: sistem u kome svako
+stanje sledi iz prethodnog, ali male razlike brzo rastu (vreme, dvostruko klatno).
+Takav sistem ima tri potpisa, i strana meri sva tri. Svaki se poredi sa **surogatima**:
+istim nizom nasumično izmešanim 39 puta. Mešanje čuva raspodelu vrednosti, a briše
+redosled, jedino mesto gde bi haos mogao da postoji.
+
+- **Niz** — koja veličina iz kola se posmatra kroz vreme: zbir 7 brojeva, prvi izvučeni
+  broj, najmanji, najveći ili rang kombinacije (mesto na Mapi).
+- **Dimenzija ugrađivanja m** — koliko uzastopnih kola čini jedno „stanje" (2–6).
+- **Prikaz** — izvučena kola ili **Henonova mapa**, poznat haotičan sistem iste dužine,
+  da se vidi kako izgleda pozitivan nalaz.
+
+### Tri testa
+
+| Test | Šta meri | Haos | Šum (nezavisna kola) |
+|---|---|---|---|
+| **Ljapunovljev eksponent** (Rosenstein) | Koliko brzo se razilaze dva najsličnija stanja | ln rastojanja raste pravolinijski, nagib λ > 0 i iznad surogata | skoči i zaravni se; λ je pozitivan, ali isti kao kod surogata |
+| **Takens / korelaciona dimenzija** (Grassberger–Procaccia) | Koliko „prostora" zauzimaju stanja u m dimenzija | kriva se zaravni (atraktor; Henon ≈ 1,2) | raste zajedno sa m, prati dijagonalu |
+| **Kratkoročno predviđanje** (najbliži susedi) | Greška prognoze 1–5 kola unapred, učenje na prvih 70 % | greška mala za 1 korak i raste sa horizontom | ≈ 1 (kao da se uvek pogađa prosek) za svaki horizont |
+
+**Fazni portret** x(t) prema x(t+1) je Takensova rekonstrukcija u 2 dimenzije: Henon
+crta tanku krivu, nezavisna kola bezobličan oblak.
+
+### Kako se čita
+
+- **Pozitivan eksponent sam po sebi nije dokaz** — algoritam ga daje i na čistom šumu.
+  Važi samo poređenje sa surogatima.
+- **p-vrednost** je rang stvarnog niza među 39 surogata; najmanja moguća je 1/40 = 0,025.
+- **„Haos: Da"** traži da sva tri testa budu ispod 0,05 i da se dimenzija zasiti.
+- Rezultat se računa nekoliko sekundi i pamti dok se podaci ne promene.
+
+### Šta se očekuje
+
+Fizika jednog izvlačenja jeste haotična, ali vidimo samo konačne brojeve, a bubanj se
+pre svakog kola meša iznova. Kolo ne nasleđuje stanje prethodnog, pa između kola nema
+dinamike koja bi bila haotična: očekivan ishod je „Ne" za sva tri testa. Na probnim
+slučajnim kolima strana daje upravo to, a na Henonovoj mapi sva tri testa su pozitivna
+(λ ≈ 0,41, teorijski 0,42; D2 ≈ 1,2–1,3; greška prognoze 0,03 za 1 korak).
+
+---
+
 ## Podešavanja i tehnički detalji
 
 - **Period analize** (gore desno) utiče na Dashboard, Statistiku i bodovanje generatora.

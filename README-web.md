@@ -62,6 +62,9 @@ Redosledom kako se pojavljuju u aplikaciji (detaljan opis svake je u `FUNKCIJE.m
 3. **Mapa kombinacija** — ceo prostor od 15.380.937 kombinacija kao zumabilna mapa:
    izvučena kola kao tačke, njihov hronološki redosled kao putanja obojena preklapanjem,
    uz obavezni kontrolni (slučajni) sloj, vremenski slajder i „gde je moj tiket".
+3a. **Test haosa** — da li niz kola pokazuje deterministički haos: Ljapunovljev eksponent
+   (Rosenstein), Takensova rekonstrukcija i korelaciona dimenzija, kratkoročno predviđanje
+   najbližim susedima. Sve naspram izmešanih surogata, uz Henonovu mapu kao primer haosa.
 4. **Statistika** — frekvencija, srednje vrednosti, trend, ritam, uzastopni, dekade,
    poziciona heatmapa i hi-kvadrat test.
 5. **Različitost** — koliko se izvučene kombinacije preklapaju vs. teorijska slučajnost
@@ -97,6 +100,7 @@ webapp/
     prediktori_komb.py     # kombinacijski prediktori (7 brojeva po metodu)
     prelazi.py             # eksperti prelaza: povratak, zadržavanje, matrica preklapanja, pomak zbira
     sekvencijalni.py       # raspodele eksperata, Hedge mešanje, koeficijent K i pojas, stanje modela
+    haos.py                # „Test haosa": Rosenstein, Grassberger–Procaccia, prognoza suseda, surogati
     sinteza.py             # „Sinteza": Eksperiment, sakupljanje svih redova, Bonferroni, zaključak
     prognoza.py            # uživo/retro prognoza, evaluacija, prognoza_u_tacki (vremeplov)
     istorija.py            # „Istraži istoriju": sečenje po granica/prozor + prosleđivanje
