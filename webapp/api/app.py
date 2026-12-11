@@ -18,7 +18,7 @@ from pydantic import BaseModel
 
 from webapp.core import (konfig, baza, analitika, rangiranje, generator, bektest,
                          prognoza, razlicitost, istorija, mapa, sinteza, sekvencijalni,
-                         odigrano, graditelj, haos)
+                         odigrano, graditelj, haos, laboratorija)
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 
@@ -1256,6 +1256,31 @@ def api_haos(serija: str = "zbir", m: int = haos.PODRAZUMEVANO_M):
             conn.close()
         _kes()[kljuc] = haos.analiza(izvucena, serija, m)
     return _kes()[kljuc]
+
+
+# ---------------------------------------------------------------------------
+# Laboratorija modela — statistika, numerologija i hibrid naspram slučajnog izbora
+# ---------------------------------------------------------------------------
+
+@app.get("/api/laboratorija")
+def api_laboratorija(datum: str = ""):
+    """Walk-forward kroz celu istoriju za modele A, B, C i slučajnu kontrolu, plus
+    predlog svakog modela za sledeće kolo (datum sledećeg izvlačenja, podrazumevano danas).
+    Test se pamti dok se podaci ne promene; predlog se računa uvek."""
+    if datum and not laboratorija.parsiraj_datum(datum):
+        raise HTTPException(400, "Datum mora biti u obliku GGGG-MM-DD.")
+    conn = baza.konekcija()
+    try:
+        ist = laboratorija.istorija_iz_conn(conn)
+    finally:
+        conn.close()
+    kljuc = ("laboratorija", _kes().get("verzija", 0))
+    if kljuc not in _kes():
+        _kes()[kljuc] = laboratorija.analiza(ist, datum or None)
+    rez = dict(_kes()[kljuc])
+    if rez.get("ok"):
+        rez["predlog"] = laboratorija.predlog(ist, datum or None)
+    return rez
 
 
 # ---------------------------------------------------------------------------

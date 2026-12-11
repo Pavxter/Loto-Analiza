@@ -861,6 +861,45 @@ slučajnim kolima strana daje upravo to, a na Henonovoj mapi sva tri testa su po
 
 ---
 
+## 15. Laboratorija modela
+
+Prvi korak predloga „Numerology Engine": numerološke tvrdnje se prevode u tačna pravila
+i, zajedno sa statistikom i hibridom, puštaju kroz celu istoriju pod istim uslovima.
+Za svako kolo (od 51. nadalje) svaki model bira 7 brojeva **samo iz onoga što je bilo
+poznato pre izvlačenja** (walk-forward) i broji se koliko ih je izvučeno.
+
+| Model | Pravilo (zapisano unapred, ne podešava se prema rezultatu) |
+|---|---|
+| **A — statistika** | z(učestalost u poslednjih 100 kola) + z(učestalost u celoj prošlosti) − z(koliko kola nije izvučen) |
+| **B — numerologija** | digitalni koren broja = koren datuma (+2), rednog broja kola (+2), dana (+1), meseca (+1); +1 ako je broj dan, mesec ili obrnuti dan. Istorija se ne koristi. |
+| **C — hibrid** | z(A) + z(B), jednake težine |
+| **Kontrola** | 7 nasumičnih brojeva |
+
+Digitalni koren: 37 → 10 → 1; datum 11.12.2026 → 15 → 6; redni broj kola je broj u
+godini (2026072 → 72 → 9). Jednaki skorovi se razbijaju nasumično sa fiksnim semenom.
+
+### Kako se čita
+
+- Ako je izbor napravljen pre izvlačenja, a bubanj ispravan, broj pogodaka je
+  hipergeometrijski za svaki model: u proseku 49/39 ≈ 1,256 po kolu.
+- **p** = verovatnoća da slučajan izbor kroz isti broj kola skupi bar toliko pogodaka
+  (tačna raspodela zbira, jednostrano). **Holm** koriguje za tri testirana modela.
+- **Kumulativni višak pogodaka** sa pojasom ±1,96·σ·√t: stvaran efekat bi stalno rastao i
+  izašao iz pojasa. **Stabilnost**: prosek pogodaka u četiri četvrtine istorije.
+- **Predlog za sledeće kolo** (datum se bira) prikazuje izbor svakog modela i skor svakog
+  broja. Nije preporuka — tabela pokazuje koliko je model zaista pogađao.
+
+### Šta se očekuje
+
+Bubanj ne zna datum ni prošla kola, pa se očekuje da sva tri modela budu u rangu kontrole.
+Testovi pokazuju da metod vidi efekat kad ga ima: na bubnju koji favorizuje 1–7 Model A je
+značajan, a na sintetici u kojoj su 3 od 7 brojeva sa korenom datuma B i C su značajni.
+Na 40 slučajnih istorija lažno „značajnih" bilo je oko 5 %, kako i treba.
+Ako su i A i B značajni, prvo proveriti ravnomernost bubnja: numerologija češće bira male
+brojeve, pa dobija višak i od same pristrasnosti. Entropija i „tri ciklusa" su sledeći korak.
+
+---
+
 ## Podešavanja i tehnički detalji
 
 - **Period analize** (gore desno) utiče na Dashboard, Statistiku i bodovanje generatora.
