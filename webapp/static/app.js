@@ -135,7 +135,6 @@ function app() {
             prikaz: 'stvarno', stvarno: null, slucajno: null, seed: null, radiUzorak: false,
             korak: 0, rep: 50, putanja: true, animira: false,
             test: { otvoren: false, podaci: null, radi: false, granica: null } },
-    haos: { podaci: null, serija: 'zbir', m: 3, radi: false, prikaz: 'loto', otvoriKako: false },
     sin: { podaci: null, izvor: 'retro', radi: false, ucitano: false,
            detalj: null, detaljRed: null, detaljRadi: false,
            otvori: { ansambl: false, kako: false, metod: false } },
@@ -144,6 +143,7 @@ function app() {
            vremeplov: { podaci: null, ishod: null, radi: false }, sekv: null },
     sekv: { stanje: null, istorija: null, radi: false, ucitano: false,
             tiket: null, tiketFilteri: false, otvoriZasto: false },
+    haos: { podaci: null, serija: 'zbir', m: 3, radi: false, prikaz: 'loto', otvoriKako: false },
 
     aktivna() { return this.strane.find(s => s.id === this.strana) || this.strane[0]; },
     nazivIgre() { return (this.igre.find(g => g.id === this.igra) || this.igre[0]).naziv; },
