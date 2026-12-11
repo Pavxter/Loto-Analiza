@@ -1101,8 +1101,15 @@
                 <template x-for="m in labModeli()" :key="m">
                   <div><div class="label muted" style="font-size:12px; margin-bottom:6px" x-text="lab.podaci.modeli[m]"></div>
                     <div class="balls"><template x-for="b in lab.podaci.predlog.izbori[m]" :key="b">
-                      <div class="ball sm neutralan" :style="'border-color:' + labBoja(m)" x-text="b"></div></template></div></div>
+                      <div class="ball sm neutralan" :style="'border-color:' + labBoja(m)" x-text="b"></div></template></div>
+                    <button class="btn ghost sm" style="margin-top:8px" @click="labOdigraj([m])">+ Moji tiketi</button></div>
                 </template>
+              </div>
+              <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:12px">
+                <button class="btn" @click="labOdigraj(labModeli())">Sve kombinacije u Moje tikete</button>
+                <label class="muted" style="font-size:12px; display:flex; align-items:center; gap:6px">
+                  <input type="checkbox" x-model="odig.lotoPlus" @change="odigZapamtiPlus()"> uz Loto plus</label>
+                <span class="hint" x-text="'Upisuju se za kolo ' + lab.podaci.predlog.kontekst.kolo + ' (' + lab.podaci.predlog.kontekst.datum + '); posle izvlačenja „Moji tiketi“ ih sami ocenjuju.'"></span>
               </div>
               <div class="coll-head" style="margin-top:12px" @click="lab.otvoriSkor = !lab.otvoriSkor">
                 <span class="caret" x-text="lab.otvoriSkor ? '▾' : '▸'"></span>

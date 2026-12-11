@@ -18,6 +18,7 @@ Pokriveni kriterijumi:
   - entropija: na slučajnim kolima u granicama simulacija, na pristrasnom bubnju niža,
   - raspored budućih kola: čitanje unosa, izbor kola i datuma za predlog, procena
     sledećeg utorka/petka i prelaz godine,
+  - predlog se upisuje u „Moje tikete" za izabrano kolo (izvor lab:<model>),
   - premalo kola daje poruku, odgovor nema NaN (JSON), API rute rade.
 
 Pokretanje:  python -X utf8 -m webapp.tests.test_laboratorija
@@ -267,6 +268,16 @@ def test_api():
     assert p["kontekst"]["datum"] == "2030-03-08"
     assert c.delete(f"/api/laboratorija/raspored/{poslednje + 1}").status_code == 200
     assert [x["kolo"] for x in c.get("/api/laboratorija/raspored").json()] == [poslednje + 2]
+    # Predlog → Moji tiketi: upis za kolo iz predloga sa izvorom lab:<model>.
+    p = c.get(f"/api/laboratorija?kolo={poslednje + 2}").json()["predlog"]
+    for m in ("B", "K"):
+        r = c.post("/api/odigrano", json={"brojevi": p["izbori"][m], "kolo": p["kontekst"]["kolo"], "izvor": f"lab:{m}"})
+        assert r.status_code == 200 and r.json()["dodato"] and r.json()["kolo"] == poslednje + 2, r.text
+    assert c.post("/api/odigrano", json={"brojevi": p["izbori"]["B"], "kolo": poslednje + 2, "izvor": "lab:Z"}).status_code == 400
+    redovi = c.get("/api/odigrano").json()["redovi"]
+    assert {r["izvor"] for r in redovi} >= {"lab:B", "lab:K"}
+    from webapp.core import odigrano
+    assert odigrano._grupa_izvora("lab:B") == "laboratorija" and odigrano.ispravan_izvor("lab:D")
     print("test_api: OK")
 
 
