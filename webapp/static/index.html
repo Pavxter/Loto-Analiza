@@ -999,7 +999,7 @@
                   </tbody>
                 </table>
                 <p class="hint" style="margin:8px 0 0">p = verovatnoća da slučajan izbor kroz isti broj kola skupi bar ovoliko pogodaka
-                  (tačna raspodela, jednostrano). Holm koriguje za četiri testirana modela; značajno je ispod
+                  (tačna raspodela, jednostrano). Holm koriguje za svih <span x-text="lab.podaci.testirani.length"></span> testiranih modela (A–D i NUM-LOTTO režimi); značajno je ispod
                   <span x-text="grBroj(lab.podaci.alfa, 2)"></span>.</p>
                 <h3 style="margin-top:14px">Stabilnost kroz vreme</h3>
                 <table class="tbl" style="margin-top:6px">
@@ -1019,6 +1019,47 @@
                 <p class="hint">Udeo kola sa 0, 1, … 7 pogodaka, naspram tačne (hipergeometrijske) raspodele za slučajan izbor.</p>
                 <div id="lab-raspodela" class="chart"></div>
               </div>
+            </div>
+
+            <div class="card" style="margin-top:16px" x-show="lab.podaci.num">
+              <h3>NUM-LOTTO 7/39 <span class="muted" style="font-weight:400; font-size:12px"
+                  x-text="'— pravila ' + lab.podaci.num.verzija + ', baza ' + lab.podaci.num.verzija_podataka"></span></h3>
+              <p class="hint" style="margin:6px 0 8px">Osam numeroloških režima iz specifikacije, pod istim walk-forward uslovima kao modeli A–D.
+                Srpski naziv broja (npr. „dvadeset devet“) se pretvara u slova i boduje Pitagorejskom i Kaldejskom tabelom i poredi sa nazivom dana i meseca;
+                uz to digitalni koren datuma, ciklusi 1–9 (redni broj kola u bazi, dan, mesec) i glavni brojevi 11, 22, 33.
+                NUM-HISTORY meri koliko je često broj izlazio u ranijim kolima sa istim numerološkim kategorijama (zaglađivanje α =
+                <span x-text="lab.podaci.num.alfa_zagladjivanja"></span>), a NUM-ENSEMBLE spaja rangove NUM-RULE i NUM-HISTORY.
+                Pravila su zaključana pre testa.</p>
+              <div style="overflow:auto">
+              <table class="tbl">
+                <thead><tr><th>Režim</th><th>Po kolu</th><th>95 % interval</th><th>Razlika</th><th>p</th><th>p (Holm)</th><th>p permutacija</th>
+                  <template x-for="(p, i) in lab.podaci.periodi" :key="i"><th x-text="p ? p.od + '–' + p.do : '—'"></th></template></tr></thead>
+                <tbody>
+                  <template x-for="m in labNumModeli()" :key="m">
+                    <tr><td x-text="lab.podaci.num.modeli[m]"></td>
+                      <td x-text="grBroj(labR(m).prosek, 3)"></td>
+                      <td x-text="grBroj(labR(m).interval[0], 3) + ' – ' + grBroj(labR(m).interval[1], 3)"></td>
+                      <td x-text="(labR(m).razlika > 0 ? '+' : '') + grBroj(labR(m).razlika, 3)"></td>
+                      <td x-text="labP(labR(m).p)"></td>
+                      <td><span :class="labR(m).znacajno ? 'tag warn' : ''" x-text="labP(labR(m).p_holm)"></span></td>
+                      <td><span :class="labR(m).p_perm <= lab.podaci.alfa ? 'tag warn' : ''" x-text="labP(labR(m).p_perm)"></span></td>
+                      <template x-for="(v, i) in labR(m).periodi" :key="i"><td x-text="grBroj(v, 3)"></td></template></tr>
+                  </template>
+                  <tr><td class="muted">Slučajna kontrola</td><td x-text="grBroj(labR('K').prosek, 3)"></td><td>—</td>
+                    <td x-text="(labR('K').razlika > 0 ? '+' : '') + grBroj(labR('K').razlika, 3)"></td><td x-text="labP(labR('K').p)"></td><td>kontrola</td><td>—</td>
+                    <template x-for="(v, i) in labR('K').periodi" :key="i"><td x-text="grBroj(v, 3)"></td></template></tr>
+                </tbody>
+              </table>
+              </div>
+              <p class="hint" style="margin:8px 0 0">95 % interval: bootstrap (<span x-text="lab.podaci.num.bootstrap.toLocaleString('sr-RS')"></span> ponavljanja) za prosek pogodaka po kolu; slučajno je
+                <span x-text="grBroj(lab.podaci.ocekivano, 3)"></span>. Permutacija: izvučene kombinacije se nasumično preraspodele po kolima
+                (<span x-text="lab.podaci.num.permutacija"></span> puta, datumi ostaju na mestu) i ceo test se ponovi; to čuva učestalost svakog broja,
+                pa proverava baš vezu datuma i izvučenih brojeva. Najmanja moguća p je 1/<span x-text="lab.podaci.num.permutacija + 1"></span>.
+                Kolone desno su prosek po četvrtinama istorije.</p>
+              <p style="margin:8px 0 0" x-text="labZakljucakNum()"></p>
+              <p class="hint" style="margin:8px 0 0" x-show="lab.podaci.num.provera.broj"
+                 x-text="'Provera baze: ' + lab.podaci.num.provera.broj + ' kola ne zadovoljava pravila uvoza (npr. ' + lab.podaci.num.provera.primeri.slice(0, 3).map(p => p.kolo + ': ' + p.problem).join('; ') + ').'"></p>
+              <p class="hint" style="margin:6px 0 0" x-text="'Ciklus kola se računa od prvog kola u bazi (' + lab.podaci.num.prvo_kolo + ' = 1), jer zvaničan stalni redni broj izvlačenja nije dostupan.'"></p>
             </div>
 
             <div class="grid g-2" style="margin-top:16px">
@@ -1111,6 +1152,56 @@
                   <input type="checkbox" x-model="odig.lotoPlus" @change="odigZapamtiPlus()"> uz Loto plus</label>
                 <span class="hint" x-text="'Upisuju se za kolo ' + lab.podaci.predlog.kontekst.kolo + ' (' + lab.podaci.predlog.kontekst.datum + '); posle izvlačenja „Moji tiketi“ ih sami ocenjuju.'"></span>
               </div>
+              <template x-if="lab.podaci.predlog.num">
+                <div style="margin-top:16px">
+                  <h3 style="margin:0 0 4px">NUM-LOTTO tiketi</h3>
+                  <p class="hint" style="margin:0 0 10px"
+                     x-text="'Datum ' + lab.podaci.predlog.num.datum.datum + ' (' + lab.podaci.predlog.num.datum.naziv_dana + ', ' + lab.podaci.predlog.num.datum.naziv_meseca + '): '
+                       + 'koren datuma ' + lab.podaci.predlog.num.datum.date_root + ', glavni broj datuma ' + lab.podaci.predlog.num.datum.date_master
+                       + ', ciklus kola ' + lab.podaci.predlog.num.datum.draw_cycle + ' (redni broj ' + lab.podaci.predlog.num.datum.sequence_index + ')'
+                       + ', ciklus dana ' + lab.podaci.predlog.num.datum.day_cycle + ', koren meseca ' + lab.podaci.predlog.num.datum.month_root
+                       + '; Pitagorejski koren dana/meseca ' + lab.podaci.predlog.num.datum.p_dan + '/' + lab.podaci.predlog.num.datum.p_mesec
+                       + ', Kaldejski ' + lab.podaci.predlog.num.datum.c_dan + '/' + lab.podaci.predlog.num.datum.c_mesec
+                       + '. Koriste se kola do ' + lab.podaci.predlog.num.poslednje_kolo + ', baza ' + lab.podaci.predlog.num.verzija_podataka + '.'"></p>
+                  <div class="grid g-4">
+                    <template x-for="m in labNumModeli()" :key="m">
+                      <div><div class="label muted" style="font-size:12px; margin-bottom:6px" x-text="lab.podaci.num.modeli[m]"></div>
+                        <div class="balls"><template x-for="b in lab.podaci.predlog.izbori[m]" :key="b">
+                          <div class="ball sm neutralan" style="border-color:#c77dff" x-text="b"></div></template></div>
+                        <div class="muted" style="font-size:11px; margin-top:4px" x-text="'seed ' + lab.podaci.predlog.num.semena[m]"></div>
+                        <button class="btn ghost sm" style="margin-top:6px" @click="labOdigraj([m])">+ Moji tiketi</button></div>
+                    </template>
+                  </div>
+                  <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:12px">
+                    <button class="btn ghost" @click="labOdigraj(labNumModeli())">Svi NUM-LOTTO tiketi u Moje tikete</button>
+                    <span class="hint">Izjednačeni brojevi na granici sedmog mesta biraju se semenom iz datuma, verzije pravila, režima i baze, pa se tiket uvek može ponoviti.</span>
+                  </div>
+                  <div class="hint" style="margin-top:8px">
+                    NUM-HISTORY kategorije (kola u istoriji):
+                    <template x-for="c in lab.podaci.predlog.num.kategorije" :key="c.kategorija">
+                      <span class="tag" style="margin:2px" x-text="c.kategorija + ' = ' + (c.vrednost ?? '—') + ' (' + c.kola + ')'"></span>
+                    </template>
+                  </div>
+                  <div class="coll-head" style="margin-top:12px" @click="lab.otvoriNumSkor = !lab.otvoriNumSkor">
+                    <span class="caret" x-text="lab.otvoriNumSkor ? '▾' : '▸'"></span>
+                    <h3>NUM-LOTTO skor svakog broja</h3>
+                  </div>
+                  <div x-show="lab.otvoriNumSkor" x-cloak style="margin-top:8px; max-height:420px; overflow:auto">
+                    <table class="tbl">
+                      <thead><tr><th>Broj</th><th>Naziv</th><th>DR</th><th>Master</th><th>Pit. zbir/koren</th><th>Kald. zbir/koren</th><th>Aktivna pravila</th>
+                        <th>RULE</th><th>HISTORY</th><th>ENSEMBLE</th></tr></thead>
+                      <tbody>
+                        <template x-for="r in lab.podaci.predlog.num.tabela" :key="r.broj">
+                          <tr><td x-text="r.broj"></td><td x-text="r.naziv"></td><td x-text="r.digital_root"></td><td x-text="r.master_root"></td>
+                            <td x-text="r.pythagorean_sum + ' / ' + r.pythagorean_root"></td><td x-text="r.chaldean_sum + ' / ' + r.chaldean_root"></td>
+                            <td x-text="labNumPravila(r)"></td>
+                            <td x-text="grBroj(r['NUM-RULE'], 2)"></td><td x-text="grBroj(r['NUM-HISTORY'], 4)"></td><td x-text="grBroj(r['NUM-ENSEMBLE'], 3)"></td></tr>
+                        </template>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </template>
               <div class="coll-head" style="margin-top:12px" @click="lab.otvoriSkor = !lab.otvoriSkor">
                 <span class="caret" x-text="lab.otvoriSkor ? '▾' : '▸'"></span>
                 <h3>Skor svakog broja</h3>
@@ -1165,7 +1256,12 @@
                   sva tri ciklusa favorizuju dobija još +1 — to je „poklapanje ciklusa" iz predloga.</p>
                 <p><strong>Entropija.</strong> Pristrasan bubanj bi davao stalno nižu entropiju, a smena „režima" veće kolebanje
                   entropije kroz vreme. Oba se porede sa istim merama na simuliranim ispravnim istorijama iste dužine.</p>
-                <p><strong>Višestruko testiranje.</strong> Četiri modela su četiri prilike da se slučajno „nešto nađe". Holmova korekcija
+                <p><strong>NUM-LOTTO.</strong> Broj se piše srpskim slovima (č/ć→c, š→s, ž→z, đ→dj), slova se boduju Pitagorejskom (A=1 … I=9, J=1 …)
+                  i Kaldejskom tabelom (bez devetke), a zbir se svodi na koren i poredi sa korenom naziva dana i meseca. Glavni brojevi 11, 22 i 33
+                  se ne svode dalje (29 → 11). NUM-RULE daje 100/7 poena za svako od sedam pravila koje broj ispuni. NUM-HISTORY je stopa
+                  (pojavljivanja + 20·7/39) / (kola + 20) u ranijim kolima iste kategorije, prosek po porodicama. Skor nije verovatnoća dobitka.
+                  Pošto se Loto izvlači samo utorkom i petkom, koren naziva dana ima samo dve vrednosti, pa taj deo malo razlikuje kola.</p>
+                <p><strong>Višestruko testiranje.</strong> Svaki model je još jedna prilika da se slučajno „nešto nađe". Holmova korekcija
                   podiže p-vrednosti tako da je ukupna verovatnoća lažnog nalaza i dalje najviše 5 %.</p>
                 <p><strong>Šta se očekuje.</strong> Bubanj ne zna koji je datum ni šta je ranije izvučeno, pa se očekuje da sva tri modela
                   budu u rangu kontrole. Ako hibrid ne nadmaši slučajan izbor, to je validan rezultat — odgovor na pitanje da li

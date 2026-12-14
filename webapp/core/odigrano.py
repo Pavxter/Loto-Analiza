@@ -41,7 +41,9 @@ def iz_csv(s):
     return [int(x) for x in s.split(",")] if s else []
 
 
-IZVORI_LABORATORIJE = ("A", "B", "C", "D", "K")    # modeli Laboratorije (laboratorija.MODELI)
+IZVORI_LABORATORIJE = ("A", "B", "C", "D", "K",    # modeli Laboratorije (laboratorija.MODELI)
+                       "NUM-PYTH", "NUM-CHAL", "NUM-DIGITAL", "NUM-CYCLE",   # NUM-LOTTO režimi
+                       "NUM-MASTER", "NUM-RULE", "NUM-HISTORY", "NUM-ENSEMBLE")
 
 
 def ispravan_izvor(izvor):
