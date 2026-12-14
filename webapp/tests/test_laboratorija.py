@@ -278,6 +278,9 @@ def test_api():
     assert {r["izvor"] for r in redovi} >= {"lab:B", "lab:K"}
     from webapp.core import odigrano
     assert odigrano._grupa_izvora("lab:B") == "laboratorija" and odigrano.ispravan_izvor("lab:D")
+    assert odigrano.ispravan_izvor("lab:NUM-ENSEMBLE") and not odigrano.ispravan_izvor("lab:NUM-X")
+    r = c.post("/api/odigrano", json={"brojevi": p["izbori"]["NUM-RULE"], "kolo": poslednje + 2, "izvor": "lab:NUM-RULE"})
+    assert r.status_code == 200 and r.json()["dodato"], r.text
     print("test_api: OK")
 
 

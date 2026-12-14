@@ -25,6 +25,11 @@ rezultatu; svako „štelovanje dok ne proradi" bi obesmislilo test):
                      dinamički ciklus: z(F_25/25 − F_100/100), brojevi u usponu;
                      poslednji član nagrađuje poklapanje sva tri ciklusa.
   K — slučajna kontrola: 7 nasumičnih brojeva.
+  NUM-* — NUM-LOTTO 7/39 v0.1: osam numeroloških režima prema specifikaciji
+          (Pitagorejska i Kaldejska slova srpskih naziva brojeva, digitalni koren,
+          ciklusi 1–9, glavni brojevi, istorijska kalibracija, ensemble), vidi
+          webapp/core/num_lotto.py. Uz tačnu p dobijaju i permutacioni test i
+          bootstrap interval.
 
 Pored modela, dve grupe testova bez ikakvih parametara (ne uče ništa, pa nema
 ni čega da „procuri" iz budućnosti):
@@ -46,8 +51,8 @@ Nulta hipoteza: izbor napravljen pre izvlačenja ne utiče na bubanj, pa je broj
 pogodaka u svakom kolu hipergeometrijski (39 brojeva, 7 izvučeno, 7 izabrano),
 μ = 49/39 ≈ 1,256, nezavisno od toga KAKO je izbor napravljen. Zbir pogodaka
 kroz n kola ima tačnu raspodelu (n-struka konvolucija), iz nje jednostrana
-p-vrednost „bar ovoliko pogodaka". Tri modela su tri testa, pa se p koriguje
-Holmovom metodom. Kontrola K se testira isto, kao provera da test ne „vidi"
+p-vrednost „bar ovoliko pogodaka". Svaki testirani model (A–D i osam NUM-LOTTO
+režima) je jedan test, pa se p koriguje Holmovom metodom preko svih. Kontrola K se testira isto, kao provera da test ne „vidi"
 efekat tamo gde ga sigurno nema.
 """
 
@@ -58,6 +63,8 @@ import re
 
 import numpy as np
 from scipy.signal import fftconvolve
+
+from webapp.core import num_lotto
 
 N_BROJEVA = 39
 IZBOR = 7
@@ -80,7 +87,10 @@ MODELI = {
     "D": "Model D — tri ciklusa",
     "K": "Slučajna kontrola",
 }
-TESTIRANI = ("A", "B", "C", "D")    # ulaze u korekciju za višestruko testiranje
+# NUM-LOTTO 7/39 v0.1 (webapp/core/num_lotto.py): osam numeroloških režima.
+NUM_MODELI = dict(num_lotto.REZIMI)
+# Svi testirani modeli ulaze u istu korekciju za višestruko testiranje.
+TESTIRANI = ("A", "B", "C", "D", *NUM_MODELI)
 
 BROJEVI = np.arange(1, N_BROJEVA + 1)
 
@@ -491,7 +501,7 @@ def analiza(istorija, kolo_sledeceg=None, datum_sledeceg=None, raspored=None):
     n = len(istorija)
     sa_datumom = sum(1 for _k, d, _b in istorija if parsiraj_datum(d))
     osnova = {
-        "modeli": MODELI, "testirani": list(TESTIRANI), "broj_kola": n,
+        "modeli": {**MODELI, **NUM_MODELI}, "testirani": list(TESTIRANI), "broj_kola": n,
         "min_kola": MIN_START + 50, "prozor": PROZOR, "start": MIN_START,
         "kola_sa_datumom": sa_datumom, "alfa": ALFA,
         "ocekivano": _r(MU), "sigma": _r(SIGMA),
@@ -502,7 +512,13 @@ def analiza(istorija, kolo_sledeceg=None, datum_sledeceg=None, raspored=None):
                 "poruka": f"Za laboratoriju treba bar {MIN_START + 50} kola, u bazi ih je {n}."}
 
     pogoci = walk_forward(istorija)
+    pogoci_num = num_lotto.walk_forward(istorija, MIN_START)
+    pogoci.update(pogoci_num)
     rez = {m: sazetak_modela(h) for m, h in pogoci.items()}
+    p_perm = num_lotto.permutacioni_test(istorija, MIN_START, pogoci_num)
+    for m, h in pogoci_num.items():
+        od, do = num_lotto.bootstrap(h)
+        rez[m].update({"p_perm": _r(p_perm[m], 4), "interval": [_r(od), _r(do)]})
     kor = holm([rez[m]["p"] for m in TESTIRANI])
     for m, pk in zip(TESTIRANI, kor):
         rez[m]["p_holm"] = _r(pk, 6)
@@ -524,6 +540,15 @@ def analiza(istorija, kolo_sledeceg=None, datum_sledeceg=None, raspored=None):
         "broj_znacajnih": sum(1 for m in TESTIRANI if rez[m]["znacajno"]),
         "redosled": pozicioni_testovi(istorija),
         "entropija": entropija(istorija),
+        "num": {
+            "verzija": num_lotto.VERZIJA, "modeli": NUM_MODELI,
+            "verzija_podataka": num_lotto.otisci(istorija)[-1],
+            "prvo_kolo": istorija[0][0], "permutacija": num_lotto.PERMUTACIJA,
+            "bootstrap": num_lotto.BOOTSTRAP, "alfa_zagladjivanja": num_lotto.ALFA_ZAGLADJIVANJA,
+            "broj_znacajnih": sum(1 for m in NUM_MODELI if rez[m]["znacajno"]),
+            "broj_perm_znacajnih": sum(1 for m in NUM_MODELI if rez[m]["p_perm"] <= ALFA),
+            "provera": num_lotto.proveri_istoriju(istorija),
+        },
         "predlog": predlog(istorija, kolo_sledeceg, datum_sledeceg, raspored),
     }
 
@@ -580,7 +605,10 @@ def predlog(istorija, kolo=None, datum=None, raspored=None):
     for i in range(n):
         poslednje[M[i] == 1] = i
     izbori, sk = izbori_za_kolo(n, int(kolo), d.isoformat(), kum, poslednje)
+    num = num_lotto.predlog(istorija, int(kolo), d, n + _kola_napred(istorija, int(kolo), raspored))
+    izbori.update(num["izbori"])
     return {
+        "num": num,
         "kontekst": {**kontekst(int(kolo), d.isoformat()),
                      "koren_godine": koren(zbir_cifara(d.year))},
         "izvor_datuma": izvor,
@@ -591,6 +619,20 @@ def predlog(istorija, kolo=None, datum=None, raspored=None):
                      "ciklusi": _r(sk["D"][b - 1], 3)}
                     for b in BROJEVI],
     }
+
+
+def _kola_napred(istorija, kolo, raspored):
+    """Koliko je kolo `kolo` posle poslednjeg u bazi (1 = sledeće): za redni broj
+    izvlačenja u NUM-LOTTO ciklusu. U istoj godini iz numeracije GGGGnnn, preko
+    granice godine iz rasporeda budućih kola."""
+    if not istorija:
+        return 1
+    poslednje = istorija[-1][0]
+    if kolo >= 1_000_000 and poslednje >= 1_000_000 and kolo // 1000 == poslednje // 1000:
+        return max(1, kolo - poslednje)
+    if kolo < 1_000_000 and poslednje < 1_000_000:
+        return max(1, kolo - poslednje)
+    return max(1, sum(1 for k, _d in (raspored or []) if poslednje < int(k) <= kolo))
 
 
 def _tabela_rasporeda(conn):

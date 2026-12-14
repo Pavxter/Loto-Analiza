@@ -148,7 +148,7 @@ function app() {
     sekv: { stanje: null, istorija: null, radi: false, ucitano: false,
             tiket: null, tiketFilteri: false, otvoriZasto: false },
     haos: { podaci: null, serija: 'zbir', m: 3, radi: false, prikaz: 'loto', otvoriKako: false },
-    lab: { podaci: null, radi: false, kolo: null, datum: '', otvoriKako: false, otvoriSkor: false,
+    lab: { podaci: null, radi: false, kolo: null, datum: '', otvoriKako: false, otvoriSkor: false, otvoriNumSkor: false,
            eProzor: 50, rasporedTekst: '', otvoriRaspored: false },
 
     aktivna() { return this.strane.find(s => s.id === this.strana) || this.strane[0]; },
@@ -354,6 +354,8 @@ function app() {
     },
 
     labModeli() { return ['A', 'B', 'C', 'D', 'K']; },
+    labNumModeli() { const d = this.lab.podaci; return d && d.num ? Object.keys(d.num.modeli) : []; },
+    labNumKratko(m) { return m.replace('NUM-', ''); },
     labBoja(m) { return { A: BOJE.hladan, B: '#c77dff', C: BOJE.svez, D: BOJE.vruc, K: BOJE.neutralan }[m]; },
     // Izbor kola iz rasporeda: datum dolazi iz rasporeda (server), ne iz polja.
     labIzaberiKolo(k) { this.lab.kolo = +k; this.lab.datum = ''; this.ucitajLab(); },
@@ -483,9 +485,31 @@ function app() {
         ? ' Pošto je i statistika iznad slučajnog, prvo proveri ravnomernost bubnja: ako bubanj favorizuje neke brojeve, '
           + 'i numerologija dobija višak samo zato što češće bira male brojeve (dan, mesec), bez ikakve veze sa datumom.'
         : '';
-      return `${imena}: više pogodaka nego što slučajnost dopušta i posle korekcije za četiri testa. Pre nego što poveruješ, `
+      return `${imena}: više pogodaka nego što slučajnost dopušta i posle korekcije za ${d.testirani.length} testova. Pre nego što poveruješ, `
         + 'pogledaj da li je višak stabilan u sve četiri četvrtine istorije i da li se ponavlja na novim kolima. Kod ispravnog bubnja '
         + 'ovo se očekuje u manje od 5 % ponavljanja eksperimenta.' + bubanj;
+    },
+
+    labZakljucakNum() {
+      const d = this.lab.podaci; if (!d || !d.ok || !d.num) return '';
+      const R = d.rezultati, N = this.labNumModeli();
+      const iznad = N.filter(m => R[m].znacajno), perm = N.filter(m => R[m].p_perm <= d.alfa);
+      if (!iznad.length && !perm.length) {
+        const najbolji = N.reduce((a, m) => R[m].prosek > R[a].prosek ? m : a, N[0]);
+        return `Nijedan NUM-LOTTO režim ne pogađa više od slučajnog izbora. Najviši prosek ima ${najbolji} `
+          + `(${this.grBroj(R[najbolji].prosek, 3)} po kolu, slučajno ${this.grBroj(d.ocekivano, 3)}), ali je to u granicama slučajnosti `
+          + 'i po tačnoj raspodeli i po permutacionom testu. Prema specifikaciji, to je validan rezultat eksperimenta.';
+      }
+      const deo = [];
+      if (iznad.length) deo.push(`iznad slučajnog posle Holmove korekcije: ${iznad.join(', ')}`);
+      if (perm.length) deo.push(`permutacioni test ispod ${this.grBroj(d.alfa, 2)} (bez korekcije): ${perm.join(', ')}`);
+      return 'Odstupanje — ' + deo.join('; ') + '. Prema specifikaciji ovo je razlog za dodatnu proveru, ne dokaz: rezultat mora da se '
+        + 'ponovi u sve četiri četvrtine i na novim, ranije neviđenim kolima, bez menjanja pravila.';
+    },
+    labNumPravila(r) {
+      const ime = { date_root: 'koren datuma', draw_cycle: 'ciklus kola', day_cycle: 'ciklus dana', month_root: 'koren meseca',
+                    pythagorean: 'Pitagorejski', chaldean: 'Kaldejski', master: 'glavni broj' };
+      return r.pravila.length ? r.pravila.map(p => ime[p] || p).join(', ') : '—';
     },
 
     labZakljucakRedosleda() {
@@ -2522,7 +2546,10 @@ function app() {
     odigIzvor(izvor) {
       if (!izvor) return '';
       if (izvor.startsWith('prognoza:')) return 'Prognoza · ' + izvor.slice(9);
-      if (izvor.startsWith('lab:')) return 'Laboratorija · ' + ({ K: 'kontrola' }[izvor.slice(4)] || 'Model ' + izvor.slice(4));
+      if (izvor.startsWith('lab:')) {
+        const m = izvor.slice(4);
+        return 'Laboratorija · ' + (m === 'K' ? 'kontrola' : m.startsWith('NUM-') ? m : 'Model ' + m);
+      }
       return { rucno: 'ručno', generator: 'Generator', sekv: 'Sekvencijalni', graditelj: 'Graditelj', uvoz: 'uvoz', laboratorija: 'Laboratorija' }[izvor] || izvor;
     },
 
