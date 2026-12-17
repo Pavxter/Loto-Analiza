@@ -34,6 +34,9 @@ rezultatu; svako „štelovanje dok ne proradi" bi obesmislilo test):
           gematrijom zapisa datuma, oba zajedno, redna gematrija, Atbash i hebrejski
           bez duplikata (webapp/core/gematrija.py).
           Isti dodatni testovi kao NUM-LOTTO.
+  META-* — META 7/39 v1.0: meta-modeli koji uče na greškama svih gornjih modela
+          (META-T: težine modela po skorašnjem višku pogodaka; META-K: korekcija
+          brojeva po skorašnjoj grešci predviđanja), vidi webapp/core/meta.py.
 
 Pored modela, dve grupe testova bez ikakvih parametara (ne uče ništa, pa nema
 ni čega da „procuri" iz budućnosti):
@@ -56,7 +59,7 @@ pogodaka u svakom kolu hipergeometrijski (39 brojeva, 7 izvučeno, 7 izabrano),
 μ = 49/39 ≈ 1,256, nezavisno od toga KAKO je izbor napravljen. Zbir pogodaka
 kroz n kola ima tačnu raspodelu (n-struka konvolucija), iz nje jednostrana
 p-vrednost „bar ovoliko pogodaka". Svaki testirani model (A–D, osam NUM-LOTTO
-režima i šest GEM modela) je jedan test, pa se p koriguje Holmovom metodom preko svih. Kontrola K se testira isto, kao provera da test ne „vidi"
+režima, šest GEM modela i dva META modela) je jedan test, pa se p koriguje Holmovom metodom preko svih. Kontrola K se testira isto, kao provera da test ne „vidi"
 efekat tamo gde ga sigurno nema.
 """
 
@@ -68,7 +71,7 @@ import re
 import numpy as np
 from scipy.signal import fftconvolve
 
-from webapp.core import gematrija, num_lotto
+from webapp.core import gematrija, meta, num_lotto
 
 N_BROJEVA = 39
 IZBOR = 7
@@ -96,7 +99,11 @@ NUM_MODELI = dict(num_lotto.REZIMI)
 # Svi testirani modeli ulaze u istu korekciju za višestruko testiranje.
 # GEMATRIJA 7/39 v2.0 (webapp/core/gematrija.py): šest kalendarskih modela.
 GEM_MODELI = dict(gematrija.MODELI)
-TESTIRANI = ("A", "B", "C", "D", *NUM_MODELI, *GEM_MODELI)
+# Modeli čiji su tiketi ulaz meta-modela (svi testirani osim samih meta-modela).
+BAZNI = ("A", "B", "C", "D", *NUM_MODELI, *GEM_MODELI)
+# META 7/39 v1.0 (webapp/core/meta.py): dva meta-modela koji uče na greškama baznih.
+META_MODELI = dict(meta.MODELI)
+TESTIRANI = (*BAZNI, *META_MODELI)
 
 BROJEVI = np.arange(1, N_BROJEVA + 1)
 
@@ -314,22 +321,60 @@ def izbori_za_kolo(i, kolo, datum, kum, poslednje):
     return izb, sk
 
 
-def walk_forward(istorija, start=MIN_START):
-    """istorija = [(kolo, datum, brojevi)] hronološki. Vraća pogotke po modelu i kolu."""
+def izbori_walk_forward(istorija, start=MIN_START):
+    """Tiketi modela A–D i kontrole K za kola start..n−1: {model: matrica (kola × 7)
+    brojeva 1..39}. Za kolo i svaki model vidi samo kola < i."""
     n = len(istorija)
     M = _matrica(istorija)
     kum = np.vstack([np.zeros((1, N_BROJEVA), dtype=np.int64), np.cumsum(M, axis=0)])
     poslednje = np.full(N_BROJEVA, -1)
-    pogoci = {m: [] for m in MODELI}
+    tiketi = {m: [] for m in MODELI}
     for i in range(n):
         if i >= start:
-            kolo, datum, izvuceno = istorija[i]
+            kolo, datum, _izvuceno = istorija[i]
             izbori, _sk = izbori_za_kolo(i, kolo, datum, kum, poslednje)
-            izv = set(izvuceno)
             for m, izb in izbori.items():
-                pogoci[m].append(len(izv.intersection(izb)))
+                tiketi[m].append(izb)
         poslednje[M[i] == 1] = i
-    return {m: np.asarray(v, dtype=int) for m, v in pogoci.items()}
+    return {m: np.asarray(v, dtype=int).reshape(-1, IZBOR) for m, v in tiketi.items()}
+
+
+def walk_forward(istorija, start=MIN_START, tiketi=None):
+    """istorija = [(kolo, datum, brojevi)] hronološki. Vraća pogotke po modelu i kolu."""
+    if tiketi is None:
+        tiketi = izbori_walk_forward(istorija, start)
+    M = _matrica(istorija)
+    t = np.arange(start, len(istorija))
+    return {m: M[t[:, None], tiketi[m] - 1].sum(axis=1).astype(int) for m in MODELI}
+
+
+def tiketi_baze(istorija, start=MIN_START, num_prip=None):
+    """Tiketi svih baznih modela za kola start..n−1: {model: matrica (kola × 7) indeksa
+    0..38}, red −1 = model nema tiket (GEM za kolo bez datuma). Redosled modela = BAZNI.
+    Uz to tiketi kontrole K (brojevi 1..39) i pogoci svih modela."""
+    n = len(istorija)
+    k = max(0, n - start)
+    ab = izbori_walk_forward(istorija, start)
+    D = num_lotto._matrica(istorija)
+    num = num_lotto.izbori(D, num_prip or num_lotto.priprema(istorija), start)
+    idx, gem = gematrija.izbori_istorije(istorija, start)
+    tiketi = {m: ab[m] - 1 for m in ("A", "B", "C", "D")}
+    tiketi.update({m: np.asarray(num[m], dtype=int).reshape(k, IZBOR) for m in NUM_MODELI})
+    for m in GEM_MODELI:
+        t = np.full((k, IZBOR), -1, dtype=int)
+        t[idx - start] = gem[m]
+        tiketi[m] = t
+    tiketi = {m: tiketi[m] for m in BAZNI}
+    t = np.arange(start, n)
+    X = D[t] if k else np.zeros((0, N_BROJEVA))
+    pogoci = {m: np.where(T[:, 0] >= 0, X[np.arange(k)[:, None], np.maximum(T, 0)].sum(axis=1), -1).astype(int)
+              for m, T in tiketi.items()}
+    pogoci["K"] = _pogoci_tiketa(X, ab["K"] - 1)
+    return tiketi, X, pogoci
+
+
+def _pogoci_tiketa(X, T):
+    return X[np.arange(len(X))[:, None], T].sum(axis=1).astype(int)
 
 
 def istorija_iz_conn(conn):
@@ -507,7 +552,7 @@ def analiza(istorija, kolo_sledeceg=None, datum_sledeceg=None, raspored=None):
     n = len(istorija)
     sa_datumom = sum(1 for _k, d, _b in istorija if parsiraj_datum(d))
     osnova = {
-        "modeli": {**MODELI, **NUM_MODELI, **GEM_MODELI}, "testirani": list(TESTIRANI), "broj_kola": n,
+        "modeli": {**MODELI, **NUM_MODELI, **GEM_MODELI, **META_MODELI}, "testirani": list(TESTIRANI), "broj_kola": n,
         "min_kola": MIN_START + 50, "prozor": PROZOR, "start": MIN_START,
         "kola_sa_datumom": sa_datumom, "alfa": ALFA,
         "ocekivano": _r(MU), "sigma": _r(SIGMA),
@@ -517,20 +562,26 @@ def analiza(istorija, kolo_sledeceg=None, datum_sledeceg=None, raspored=None):
         return {**osnova, "ok": False,
                 "poruka": f"Za laboratoriju treba bar {MIN_START + 50} kola, u bazi ih je {n}."}
 
-    pogoci = walk_forward(istorija)
-    pogoci_num = num_lotto.walk_forward(istorija, MIN_START)
-    pogoci.update(pogoci_num)
+    num_prip = num_lotto.priprema(istorija)
+    tiketi, X, pogoci = tiketi_baze(istorija, MIN_START, num_prip)
+    # GEM: samo kola sa datumom (−1 = bez tiketa), kao u gematrija.walk_forward.
+    pogoci = {m: (h[h >= 0] if m in GEM_MODELI else h) for m, h in pogoci.items()}
     rez = {m: sazetak_modela(h) for m, h in pogoci.items()}
+    pogoci_num = {m: pogoci[m] for m in NUM_MODELI}
     p_perm = num_lotto.permutacioni_test(istorija, MIN_START, pogoci_num)
     for m, h in pogoci_num.items():
         od, do = num_lotto.bootstrap(h)
         rez[m].update({"p_perm": _r(p_perm[m], 4), "interval": [_r(od), _r(do)]})
-    pogoci_gem = gematrija.walk_forward(istorija, MIN_START)
+    pogoci_gem = {m: pogoci[m] for m in GEM_MODELI}
     p_perm_gem = gematrija.permutacioni_test(istorija, MIN_START, pogoci_gem)
     for m, h in pogoci_gem.items():
-        rez[m] = sazetak_modela(h)
         od, do = num_lotto.bootstrap(h)
         rez[m].update({"p_perm": _r(p_perm_gem[m], 4), "interval": [_r(od), _r(do)]})
+    mt = meta.pokreni(tiketi, X, np.arange(MIN_START, n))
+    for m, h in mt["pogoci"].items():
+        rez[m] = sazetak_modela(h)
+        od, do = num_lotto.bootstrap(h)
+        rez[m]["interval"] = [_r(od), _r(do)]
     kor = holm([rez[m]["p"] for m in TESTIRANI])
     for m, pk in zip(TESTIRANI, kor):
         rez[m]["p_holm"] = _r(pk, 6)
@@ -570,7 +621,13 @@ def analiza(istorija, kolo_sledeceg=None, datum_sledeceg=None, raspored=None):
             "broj_znacajnih": sum(1 for m in GEM_MODELI if rez[m]["znacajno"]),
             "broj_perm_znacajnih": sum(1 for m in GEM_MODELI if rez[m]["p_perm"] <= ALFA),
         },
-        "predlog": predlog(istorija, kolo_sledeceg, datum_sledeceg, raspored),
+        "meta": {
+            "verzija": meta.VERZIJA, "modeli": META_MODELI, "prozor": meta.PROZOR, "eta": meta.ETA,
+            "bazni": list(BAZNI),
+            "broj_znacajnih": sum(1 for m in META_MODELI if rez[m]["znacajno"]),
+            "kolebanje": meta.sazetak_tezina(mt["modeli"], mt["tezine"]),
+        },
+        "predlog": predlog(istorija, kolo_sledeceg, datum_sledeceg, raspored, num_prip),
     }
 
 
@@ -593,7 +650,7 @@ def procena_sledeceg(istorija, danas=None):
     return kolo, d
 
 
-def predlog(istorija, kolo=None, datum=None, raspored=None):
+def predlog(istorija, kolo=None, datum=None, raspored=None, num_prip=None):
     """Šta bi svaki model izabrao za zadato (ili sledeće) kolo.
 
     Datum: izričito zadat, ili iz rasporeda budućih kola, ili procena (sledeći
@@ -630,7 +687,12 @@ def predlog(istorija, kolo=None, datum=None, raspored=None):
     izbori.update(num["izbori"])
     gem = gematrija.predlog(d)
     izbori.update(gem["izbori"])
+    od = max(MIN_START, n - meta.PROZOR)
+    t_prozor, X_prozor, _p = tiketi_baze(istorija, od, num_prip)
+    mt = meta.predlog(t_prozor, X_prozor, {m: np.asarray(izbori[m]) - 1 for m in BAZNI}, n)
+    izbori.update(mt["izbori"])
     return {
+        "meta": mt,
         "num": num,
         "gem": gem,
         "kontekst": {**kontekst(int(kolo), d.isoformat()),

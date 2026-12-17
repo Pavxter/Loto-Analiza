@@ -174,7 +174,7 @@ def test_slucajna_kola():
         od, do = R[m]["interval"]
         assert od < R[m]["prosek"] < do
     assert a["num"]["broj_znacajnih"] == 0 and a["num"]["broj_perm_znacajnih"] <= 1
-    assert set(a["testirani"]) == {"A", "B", "C", "D", *N.REZIMI, *L.GEM_MODELI}
+    assert set(a["testirani"]) == {"A", "B", "C", "D", *N.REZIMI, *L.GEM_MODELI, *L.META_MODELI}
     p = a["predlog"]
     assert set(p["izbori"]) >= set(N.REZIMI) and len(p["num"]["tabela"]) == 39
     print("test_slucajna_kola: OK")

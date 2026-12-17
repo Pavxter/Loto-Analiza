@@ -43,7 +43,10 @@ def iz_csv(s):
 
 IZVORI_LABORATORIJE = ("A", "B", "C", "D", "K",    # modeli Laboratorije (laboratorija.MODELI)
                        "NUM-PYTH", "NUM-CHAL", "NUM-DIGITAL", "NUM-CYCLE",   # NUM-LOTTO režimi
-                       "NUM-MASTER", "NUM-RULE", "NUM-HISTORY", "NUM-ENSEMBLE")
+                       "NUM-MASTER", "NUM-RULE", "NUM-HISTORY", "NUM-ENSEMBLE",
+                       "GEM-GREG", "GEM-HEB", "GEM-OBA",                     # GEMATRIJA modeli
+                       "GEM-SIDURI", "GEM-ATBASH", "GEM-HEB2",
+                       "META-T", "META-K")                                   # meta-modeli
 
 
 def ispravan_izvor(izvor):
