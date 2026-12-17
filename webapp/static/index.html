@@ -1288,22 +1288,49 @@
               <div class="coll-head" style="margin-top:12px" @click="lab.otvoriRaspored = !lab.otvoriRaspored">
                 <span class="caret" x-text="lab.otvoriRaspored ? '▾' : '▸'"></span>
                 <h3>Raspored budućih kola <span class="muted" style="font-weight:400; font-size:12px"
-                    x-text="'(' + lab.podaci.predlog.buduca_kola.length + ' uneto)'"></span></h3>
+                    x-text="'(' + lab.rasp.kola.length + ' kola' + (lab.rasp.bez_izvlacenja.length ? ', ' + lab.rasp.bez_izvlacenja.length + ' dana bez izvlačenja' : '') + ')'"></span></h3>
               </div>
               <div x-show="lab.otvoriRaspored" x-cloak style="margin-top:8px">
-                <p class="hint" style="margin:0 0 6px">Jedan red = jedno kolo: broj kola i datum (npr. <code>2026101 2026-12-16</code> ili
-                  <code>2026102 19.12.2026</code>). Raspored važi za Loto i Loto plus; isto kolo uneto ponovo menja datum.</p>
-                <textarea class="inp" rows="4" style="width:100%; font-family:monospace" x-model="lab.rasporedTekst"
-                          placeholder="2026101 2026-12-16&#10;2026102 2026-12-19"></textarea>
-                <button class="btn" style="margin-top:6px" @click="labDodajRaspored()" :disabled="!lab.rasporedTekst.trim()">Sačuvaj raspored</button>
-                <div class="balls" style="margin-top:10px">
-                  <template x-for="b in lab.podaci.predlog.buduca_kola" :key="b.kolo">
-                    <span class="tag" style="display:inline-flex; gap:6px; align-items:center">
-                      <span x-text="b.kolo + ' · ' + b.datum"></span>
-                      <a href="#" style="color:inherit" title="Obriši" @click.prevent="labObrisiRaspored(b.kolo)">✕</a>
-                    </span>
-                  </template>
+                <p class="hint" style="margin:0 0 8px">Utorak i petak se postavljaju sami, osam nedelja unapred, i raspored ide napred
+                  čim se unese novo izvučeno kolo. Brojevi kola idu redom po datumu (posle 31. decembra kreće GGGG001).
+                  Za praznik promeni datum kola ili ga ukloni (✕): taj utorak ili petak ostaje bez izvlačenja, a kola posle njega
+                  dobijaju nove brojeve. Raspored važi za Loto i Loto plus.</p>
+                <table class="tbl">
+                  <thead><tr><th>Kolo</th><th>Datum</th><th>Dan</th><th>Vrsta</th><th></th></tr></thead>
+                  <tbody>
+                    <template x-for="b in lab.rasp.kola" :key="b.kolo">
+                      <tr><td><span x-text="b.kolo"></span>
+                            <span class="tag warn" x-show="b.neredosled" title="Broj kola je manji od prethodnog po datumu">redosled?</span></td>
+                        <td><input class="inp" type="date" style="max-width:160px" :value="b.datum"
+                                   @change="labPomeri(b.kolo, $event.target.value)" title="Promeni datum (pomereno kolo)"></td>
+                        <td x-text="b.dan"></td>
+                        <td><span :class="b.izvor === 'auto' ? 'muted' : 'tag warn'" x-text="labIzvorKola(b.izvor)"></span></td>
+                        <td><a href="#" style="color:inherit" :title="b.izvor === 'auto' ? 'Nema izvlačenja tog dana' : 'Ukloni kolo'"
+                               @click.prevent="labObrisiRaspored(b)">✕</a></td></tr>
+                    </template>
+                  </tbody>
+                </table>
+                <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:10px">
+                  <span class="muted" style="font-size:12px">Vanredno kolo:</span>
+                  <input class="inp" type="date" style="max-width:170px" x-model="lab.vanDatum">
+                  <button class="btn" @click="labVanredno()" :disabled="!lab.vanDatum">Dodaj</button>
                 </div>
+                <div style="margin-top:10px" x-show="lab.rasp.bez_izvlacenja.length">
+                  <span class="muted" style="font-size:12px">Dani bez izvlačenja:</span>
+                  <div class="balls" style="margin-top:4px">
+                    <template x-for="z in lab.rasp.bez_izvlacenja" :key="z.datum">
+                      <span class="tag" style="display:inline-flex; gap:6px; align-items:center">
+                        <span x-text="z.datum + ' · ' + z.dan"></span>
+                        <a href="#" style="color:inherit" title="Vrati izvlačenje tog dana" @click.prevent="labVratiDan(z.datum)">↺</a>
+                      </span>
+                    </template>
+                  </div>
+                </div>
+                <p class="hint" style="margin:12px 0 6px">Tačan broj kola (ispravka): jedan red = broj kola i datum, npr. <code>2026101 2026-12-16</code>
+                  ili <code>2026102 19.12.2026</code>. Tako uneto kolo zadržava svoj broj; ako je bilo na drugom danu, taj dan ostaje bez izvlačenja.</p>
+                <textarea class="inp" rows="3" style="width:100%; font-family:monospace" x-model="lab.rasporedTekst"
+                          placeholder="2026101 2026-12-16&#10;2026102 2026-12-19"></textarea>
+                <button class="btn" style="margin-top:6px" @click="labDodajRaspored()" :disabled="!lab.rasporedTekst.trim()">Sačuvaj</button>
               </div>
             </div>
 

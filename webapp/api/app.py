@@ -1287,10 +1287,25 @@ def api_laboratorija(kolo: Optional[int] = None, datum: str = ""):
 
 
 def _raspored():
-    """Raspored budućih kola je jedan za obe igre (ista numeracija), u bazi Lota."""
+    """Raspored budućih kola je jedan za obe igre (ista numeracija), u bazi Lota.
+    Redovna kola (utorak i petak) se pri svakom čitanju ponovo postavljaju posle
+    poslednjeg izvučenog kola, pa raspored sam ide napred kad se unese novo kolo."""
     conn = _konekcija_tiketa()
     try:
+        laboratorija.osvezi_raspored(conn, laboratorija.istorija_iz_conn(conn))
         return laboratorija.raspored_iz_conn(conn)
+    finally:
+        conn.close()
+
+
+def _izmeni_raspored(izmena):
+    """Izvrši izmenu nad bazom Lota, osveži automatska kola i vrati ceo raspored."""
+    conn = _konekcija_tiketa()
+    try:
+        ist = laboratorija.istorija_iz_conn(conn)
+        rez = izmena(conn, ist)
+        laboratorija.osvezi_raspored(conn, ist)
+        return rez, laboratorija.raspored_detaljno(conn, ist)
     finally:
         conn.close()
 
@@ -1299,34 +1314,64 @@ class RasporedUnos(BaseModel):
     tekst: str
 
 
+class VanrednoKolo(BaseModel):
+    datum: str
+    kolo: Optional[int] = None
+
+
+class NoviDatum(BaseModel):
+    datum: str
+
+
 @app.get("/api/laboratorija/raspored")
 def api_raspored():
-    return [{"kolo": k, "datum": d} for k, d in _raspored()]
+    """Buduća kola (automatska i ručna) i dani bez izvlačenja."""
+    return _izmeni_raspored(lambda conn, ist: None)[1]
 
 
 @app.post("/api/laboratorija/raspored")
 def api_raspored_dodaj(z: RasporedUnos):
+    """Ručni upis „kolo datum" po redovima: ispravka ili pomeranje kola."""
     stavke, greske = laboratorija.citaj_raspored(z.tekst)
     if greske:
         raise HTTPException(400, "Neispravni redovi: " + "; ".join(greske[:5]))
     if not stavke:
         raise HTTPException(400, "Nema nijednog reda za upis.")
-    conn = _konekcija_tiketa()
-    try:
-        upisano = laboratorija.upisi_raspored(conn, stavke)
-    finally:
-        conn.close()
-    return {"upisano": upisano}
+    upisano, rasp = _izmeni_raspored(lambda conn, ist: laboratorija.upisi_raspored(conn, stavke))
+    return {"upisano": upisano, **rasp}
+
+
+@app.put("/api/laboratorija/raspored/{kolo}")
+def api_raspored_pomeri(kolo: int, z: NoviDatum):
+    """Novi datum za kolo (npr. pomereno zbog praznika)."""
+    d = laboratorija.parsiraj_datum(z.datum)
+    if not d:
+        raise HTTPException(400, "Datum mora biti u obliku GGGG-MM-DD.")
+    greska, rasp = _izmeni_raspored(lambda conn, ist: laboratorija.pomeri_kolo(conn, kolo, d.isoformat()))
+    if greska:
+        raise HTTPException(400, greska)
+    return rasp
+
+
+@app.post("/api/laboratorija/raspored/vanredno")
+def api_raspored_vanredno(z: VanrednoKolo):
+    """Dodatno kolo; redovna kola posle njega dobijaju sledeće brojeve."""
+    greska, rasp = _izmeni_raspored(lambda conn, ist: laboratorija.dodaj_vanredno(conn, z.datum, z.kolo))
+    if greska:
+        raise HTTPException(400, greska)
+    return rasp
 
 
 @app.delete("/api/laboratorija/raspored/{kolo}")
 def api_raspored_obrisi(kolo: int):
-    conn = _konekcija_tiketa()
-    try:
-        laboratorija.obrisi_raspored(conn, kolo)
-    finally:
-        conn.close()
-    return {"ok": True}
+    """Automatsko kolo: taj dan postaje dan bez izvlačenja. Ručno kolo: briše se."""
+    return _izmeni_raspored(lambda conn, ist: laboratorija.obrisi_raspored(conn, kolo))[1]
+
+
+@app.delete("/api/laboratorija/raspored/bez-izvlacenja/{datum}")
+def api_raspored_vrati_dan(datum: str):
+    """Redovni dan ponovo ima izvlačenje."""
+    return _izmeni_raspored(lambda conn, ist: laboratorija.vrati_dan(conn, datum))[1]
 
 
 # ---------------------------------------------------------------------------
