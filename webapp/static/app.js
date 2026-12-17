@@ -149,7 +149,8 @@ function app() {
             tiket: null, tiketFilteri: false, otvoriZasto: false },
     haos: { podaci: null, serija: 'zbir', m: 3, radi: false, prikaz: 'loto', otvoriKako: false },
     lab: { podaci: null, radi: false, kolo: null, datum: '', otvoriKako: false, otvoriSkor: false, otvoriNumSkor: false,
-           eProzor: 50, rasporedTekst: '', otvoriRaspored: false },
+           eProzor: 50, rasporedTekst: '', otvoriRaspored: false,
+           rasp: { kola: [], bez_izvlacenja: [] }, vanDatum: '' },
 
     aktivna() { return this.strane.find(s => s.id === this.strana) || this.strane[0]; },
     nazivIgre() { return (this.igre.find(g => g.id === this.igra) || this.igre[0]).naziv; },
@@ -345,7 +346,8 @@ function app() {
         const q = new URLSearchParams();
         if (l.kolo) q.set('kolo', l.kolo);
         if (l.datum) q.set('datum', l.datum);
-        l.podaci = await jget(`/api/laboratorija?${q}`);
+        const [podaci, rasp] = await Promise.all([jget(`/api/laboratorija?${q}`), jget('/api/laboratorija/raspored')]);
+        l.podaci = podaci; l.rasp = rasp;
         const k = l.podaci.predlog && l.podaci.predlog.kontekst;
         if (k) { l.kolo = k.kolo; l.datum = k.datum; }
         this.$nextTick(() => this.crtajLab());
@@ -362,23 +364,40 @@ function app() {
     labPromeniDatum() { this.ucitajLab(); },
     labIzvorDatuma() {
       const p = this.lab.podaci && this.lab.podaci.predlog; if (!p) return '';
-      return { raspored: 'datum iz rasporeda', uneto: 'datum unet ručno', procena: 'procena: sledeći utorak ili petak — unesi raspored za tačan datum' }[p.izvor_datuma];
+      return { raspored: 'datum iz rasporeda', uneto: 'datum unet ručno', procena: 'procena: sledeći utorak ili petak' }[p.izvor_datuma];
+    },
+    // Raspored budućih kola: utorak i petak se postavljaju sami; ručno se dodaje
+    // vanredno kolo, pomera kolo (praznik), briše kolo ili unosi tačan broj kola.
+    async labRaspored(akcija, poruka) {
+      try {
+        const r = await akcija();
+        if (poruka) this.toast(poruka, 'ok');
+        this.lab.kolo = null; this.lab.datum = '';
+        await this.ucitajLab();
+        return r;
+      } catch (e) { this.toast('Greška: ' + e.message, 'err'); }
     },
     async labDodajRaspored() {
-      try {
-        const r = await jsend('/api/laboratorija/raspored', 'POST', { tekst: this.lab.rasporedTekst });
-        this.toast(`Upisano kola u raspored: ${r.upisano}`, 'ok');
-        this.lab.rasporedTekst = ''; this.lab.kolo = null; this.lab.datum = '';
-        this.ucitajLab();
-      } catch (e) { this.toast('Greška: ' + e.message, 'err'); }
+      const r = await this.labRaspored(() => jsend('/api/laboratorija/raspored', 'POST', { tekst: this.lab.rasporedTekst }));
+      if (r) { this.toast(`Upisano kola u raspored: ${r.upisano}`, 'ok'); this.lab.rasporedTekst = ''; }
     },
-    async labObrisiRaspored(kolo) {
-      try {
-        await jsend(`/api/laboratorija/raspored/${kolo}`, 'DELETE');
-        if (this.lab.kolo === kolo) { this.lab.kolo = null; this.lab.datum = ''; }
-        this.ucitajLab();
-      } catch (e) { this.toast('Greška: ' + e.message, 'err'); }
+    async labVanredno() {
+      const d = this.lab.vanDatum; if (!d) return;
+      const r = await this.labRaspored(() => jsend('/api/laboratorija/raspored/vanredno', 'POST', { datum: d }), `Dodato vanredno kolo ${d}`);
+      if (r) this.lab.vanDatum = '';
     },
+    labPomeri(kolo, datum) {
+      if (!datum) return;
+      this.labRaspored(() => jsend(`/api/laboratorija/raspored/${kolo}`, 'PUT', { datum }), `Kolo ${kolo} pomereno na ${datum}`);
+    },
+    labObrisiRaspored(b) {
+      const poruka = b.izvor === 'auto' ? `${b.datum} je dan bez izvlačenja` : `Kolo ${b.kolo} je uklonjeno`;
+      this.labRaspored(() => jsend(`/api/laboratorija/raspored/${b.kolo}`, 'DELETE'), poruka);
+    },
+    labVratiDan(datum) {
+      this.labRaspored(() => jsend(`/api/laboratorija/raspored/bez-izvlacenja/${datum}`, 'DELETE'), `${datum} ponovo ima izvlačenje`);
+    },
+    labIzvorKola(izvor) { return { auto: 'redovno', dodato: 'vanredno / pomereno', rucno: 'uneto sa brojem' }[izvor] || izvor; },
     // Predlog za izabrano kolo → „Moji tiketi" (kolo i datum iz predloga, izvor lab:<model>).
     async labOdigraj(modeli) {
       const p = this.lab.podaci && this.lab.podaci.predlog; if (!p) return;

@@ -635,13 +635,102 @@ def _kola_napred(istorija, kolo, raspored):
     return max(1, sum(1 for k, _d in (raspored or []) if poslednje < int(k) <= kolo))
 
 
+BROJ_AUTO_KOLA = 16           # koliko redovnih kola unapred se postavlja automatski (≈ 8 nedelja)
+DANI_U_NEDELJI = ("ponedeljak", "utorak", "sreda", "četvrtak", "petak", "subota", "nedelja")
+
+
 def _tabela_rasporeda(conn):
-    conn.execute("CREATE TABLE IF NOT EXISTS raspored_kola (kolo INTEGER PRIMARY KEY, datum TEXT NOT NULL)")
+    """raspored_kola: kolo → datum. izvor: 'auto' (redovni utorak/petak) i 'dodato'
+    (vanredno ili pomereno kolo) prave se ponovo pri svakom osvežavanju i brojevi im
+    idu redom po datumu; 'rucno' je kolo uneto sa brojem, koje se ne menja.
+    raspored_bez_izvlacenja: redovni dani kada kola nema (praznik, pomereno kolo).
+    raspored_dodati_dani: dani van utorka i petka kada kolo ipak ima."""
+    conn.execute("CREATE TABLE IF NOT EXISTS raspored_kola "
+                 "(kolo INTEGER PRIMARY KEY, datum TEXT NOT NULL, izvor TEXT NOT NULL DEFAULT 'rucno')")
+    if "izvor" not in {r[1] for r in conn.execute("PRAGMA table_info(raspored_kola)")}:
+        conn.execute("ALTER TABLE raspored_kola ADD COLUMN izvor TEXT NOT NULL DEFAULT 'rucno'")
+    conn.execute("CREATE TABLE IF NOT EXISTS raspored_bez_izvlacenja (datum TEXT PRIMARY KEY)")
+    conn.execute("CREATE TABLE IF NOT EXISTS raspored_dodati_dani (datum TEXT PRIMARY KEY)")
 
 
 def raspored_iz_conn(conn):
     _tabela_rasporeda(conn)
     return [(int(r[0]), r[1]) for r in conn.execute("SELECT kolo, datum FROM raspored_kola ORDER BY kolo")]
+
+
+def _sledeci_broj(sledece, d):
+    """Broj kola za datum d kad je sledeće slobodno `sledece` (GGGGnnn kreće od 001 u novoj godini)."""
+    if sledece is None:
+        return d.year * 1000 + 1
+    if sledece >= 1_000_000 and d.year > sledece // 1000:
+        return d.year * 1000 + 1
+    return sledece
+
+
+def _dani(conn, tabela):
+    return {parsiraj_datum(r[0]) for r in conn.execute(f"SELECT datum FROM {tabela}")}
+
+
+def osvezi_raspored(conn, istorija, broj=BROJ_AUTO_KOLA):
+    """Ponovo postavlja kola bez fiksnog broja: sledećih `broj` utoraka i petaka posle
+    poslednjeg izvučenog kola (bez dana „bez izvlačenja") i sve dodate dane. Brojevi
+    idu redom po datumu, od kola posle poslednjeg izvučenog; prelaz godine kreće od
+    GGGG001, a kolo uneto sa brojem nastavlja numeraciju od sebe. Kola uneta sa
+    brojem se ne menjaju."""
+    _tabela_rasporeda(conn)
+    poslednje = istorija[-1][0] if istorija else None
+    pocetak = parsiraj_datum(istorija[-1][1]) if istorija else None
+    if pocetak is None:
+        pocetak = datetime.date.today() - datetime.timedelta(days=1)
+    conn.execute("DELETE FROM raspored_kola WHERE izvor IN ('auto', 'dodato')")
+    for t in ("raspored_bez_izvlacenja", "raspored_dodati_dani"):
+        conn.execute(f"DELETE FROM {t} WHERE datum <= ?", (pocetak.isoformat(),))
+    zauzeta = {int(r[0]) for r in conn.execute("SELECT kolo FROM raspored_kola")}
+    rucna = [(parsiraj_datum(d), int(k)) for k, d in conn.execute("SELECT kolo, datum FROM raspored_kola")
+             if (poslednje is None or int(k) > poslednje) and parsiraj_datum(d)]
+    rucni_dani = {d for d, _k in rucna}
+    bez = _dani(conn, "raspored_bez_izvlacenja")
+    dodati = sorted(_dani(conn, "raspored_dodati_dani") - rucni_dani)
+    redovni, d = [], pocetak
+    while len(redovni) < broj:
+        d += datetime.timedelta(days=1)
+        if d.weekday() in DANI_IZVLACENJA and d not in bez and d not in rucni_dani and d not in dodati:
+            redovni.append(d)
+    dogadjaji = [(d, k, "rucno") for d, k in rucna] + [(d, None, "dodato") for d in dodati] \
+        + [(d, None, "auto") for d in redovni]
+    sledece = poslednje + 1 if poslednje is not None else None
+    nova = []
+    for d, k, izvor in sorted(dogadjaji, key=lambda x: (x[0], x[1] is None)):
+        if k is not None:
+            sledece = max(sledece or 0, k + 1)
+            continue
+        kk = _sledeci_broj(sledece, d)
+        while kk in zauzeta:
+            kk += 1
+        zauzeta.add(kk)
+        nova.append((kk, d.isoformat(), izvor))
+        sledece = kk + 1
+    conn.executemany("INSERT INTO raspored_kola (kolo, datum, izvor) VALUES (?, ?, ?)", nova)
+    conn.commit()
+    return len(nova)
+
+
+def raspored_detaljno(conn, istorija):
+    """Buduća kola (posle poslednjeg izvučenog) sa danom i izvorom, plus dani bez
+    izvlačenja. `neredosled` označava kolo čiji je broj manji od prethodnog po datumu
+    (ručno uneti brojevi se ne slažu sa datumima)."""
+    _tabela_rasporeda(conn)
+    poslednje = istorija[-1][0] if istorija else 0
+    kola, pre = [], 0
+    for k, d, izvor in conn.execute("SELECT kolo, datum, izvor FROM raspored_kola ORDER BY datum, kolo"):
+        dd = parsiraj_datum(d)
+        if int(k) > poslednje and dd:
+            kola.append({"kolo": int(k), "datum": dd.isoformat(), "dan": DANI_U_NEDELJI[dd.weekday()],
+                         "izvor": izvor, "neredosled": int(k) < pre})
+            pre = max(pre, int(k))
+    bez = [{"datum": r[0], "dan": DANI_U_NEDELJI[parsiraj_datum(r[0]).weekday()]}
+           for r in conn.execute("SELECT datum FROM raspored_bez_izvlacenja ORDER BY datum")]
+    return {"kola": kola, "bez_izvlacenja": bez}
 
 
 def citaj_raspored(tekst):
@@ -659,17 +748,105 @@ def citaj_raspored(tekst):
     return out, greske
 
 
+def _oslobodi_stari_dan(conn, datum, izvor):
+    """Kolo bez fiksnog broja napušta svoj dan: redovni dan postaje „bez izvlačenja",
+    dodati dan se briše."""
+    d = parsiraj_datum(datum).isoformat()
+    if izvor == "auto":
+        conn.execute("INSERT OR IGNORE INTO raspored_bez_izvlacenja (datum) VALUES (?)", (d,))
+    elif izvor == "dodato":
+        conn.execute("DELETE FROM raspored_dodati_dani WHERE datum = ?", (d,))
+
+
 def upisi_raspored(conn, stavke):
+    """Upis „kolo datum" sa fiksnim brojem (ispravka). Ako je to kolo bilo automatski
+    postavljeno na drugi dan, taj dan ostaje bez izvlačenja: kolo je pomereno, ne udvojeno."""
     _tabela_rasporeda(conn)
-    conn.executemany("INSERT OR REPLACE INTO raspored_kola (kolo, datum) VALUES (?, ?)", stavke)
+    for kolo, datum in stavke:
+        d = parsiraj_datum(datum).isoformat()
+        r = conn.execute("SELECT datum, izvor FROM raspored_kola WHERE kolo = ?", (int(kolo),)).fetchone()
+        if r and parsiraj_datum(r[0]).isoformat() != d:
+            _oslobodi_stari_dan(conn, r[0], r[1])
+        conn.execute("DELETE FROM raspored_kola WHERE datum = ? AND izvor != 'rucno' AND kolo != ?", (d, int(kolo)))
+        conn.execute("DELETE FROM raspored_dodati_dani WHERE datum = ?", (d,))
+        conn.execute("INSERT OR REPLACE INTO raspored_kola (kolo, datum, izvor) VALUES (?, ?, 'rucno')", (int(kolo), d))
     conn.commit()
     return len(stavke)
 
 
+def _kolo_na_dan(conn, d, osim=None):
+    for k, dd in conn.execute("SELECT kolo, datum FROM raspored_kola"):
+        if parsiraj_datum(dd) == d and int(k) != osim:
+            return int(k)
+    return None
+
+
+def _dodaj_dan(conn, d):
+    """Kolo na dan d bez fiksnog broja: redovni dan se samo vraća, ostali se dodaju."""
+    conn.execute("DELETE FROM raspored_bez_izvlacenja WHERE datum = ?", (d.isoformat(),))
+    if d.weekday() not in DANI_IZVLACENJA:
+        conn.execute("INSERT OR IGNORE INTO raspored_dodati_dani (datum) VALUES (?)", (d.isoformat(),))
+
+
+def dodaj_vanredno(conn, datum, kolo=None):
+    """Dodatno kolo na dan `datum`. Bez broja, broj mu se dodeljuje po redu, a kola
+    posle njega se pomeraju za jedan; sa brojem, upisuje se kao ispravka. Vraća grešku ili None."""
+    _tabela_rasporeda(conn)
+    d = parsiraj_datum(datum)
+    if not d:
+        return "Datum mora biti u obliku GGGG-MM-DD."
+    postojece = _kolo_na_dan(conn, d)
+    if postojece is not None:
+        return f"Za {d.isoformat()} već postoji kolo {postojece}; promeni mu datum ili ga obriši."
+    if kolo is not None:
+        upisi_raspored(conn, [(int(kolo), d.isoformat())])
+        return None
+    _dodaj_dan(conn, d)
+    conn.commit()
+    return None
+
+
+def pomeri_kolo(conn, kolo, datum):
+    """Novi datum za kolo (npr. zbog praznika). Stari dan ostaje bez izvlačenja.
+    Kolo sa fiksnim brojem zadržava broj; ostala dobijaju broj po redu. Vraća grešku ili None."""
+    _tabela_rasporeda(conn)
+    d = parsiraj_datum(datum)
+    if not d:
+        return "Datum mora biti u obliku GGGG-MM-DD."
+    r = conn.execute("SELECT datum, izvor FROM raspored_kola WHERE kolo = ?", (int(kolo),)).fetchone()
+    if not r:
+        return f"Kolo {kolo} nije u rasporedu."
+    postojece = _kolo_na_dan(conn, d, osim=int(kolo))
+    if postojece is not None:
+        return f"Za {d.isoformat()} već postoji kolo {postojece}."
+    if r[1] == "rucno":
+        upisi_raspored(conn, [(int(kolo), d.isoformat())])
+        return None
+    if parsiraj_datum(r[0]) != d:
+        _oslobodi_stari_dan(conn, r[0], r[1])
+        _dodaj_dan(conn, d)
+    conn.commit()
+    return None
+
+
 def obrisi_raspored(conn, kolo=None):
+    """Bez kola: briše ceo raspored i sve izuzetke. Kolo bez fiksnog broja: taj dan
+    ostaje bez izvlačenja (praznik) ili se dodati dan briše. Kolo sa brojem: briše se."""
     _tabela_rasporeda(conn)
     if kolo is None:
-        conn.execute("DELETE FROM raspored_kola")
+        for t in ("raspored_kola", "raspored_bez_izvlacenja", "raspored_dodati_dani"):
+            conn.execute(f"DELETE FROM {t}")
     else:
+        r = conn.execute("SELECT datum, izvor FROM raspored_kola WHERE kolo = ?", (int(kolo),)).fetchone()
+        if r:
+            _oslobodi_stari_dan(conn, r[0], r[1])
         conn.execute("DELETE FROM raspored_kola WHERE kolo = ?", (int(kolo),))
+    conn.commit()
+
+
+def vrati_dan(conn, datum):
+    """Redovni dan ponovo ima izvlačenje."""
+    _tabela_rasporeda(conn)
+    d = parsiraj_datum(datum)
+    conn.execute("DELETE FROM raspored_bez_izvlacenja WHERE datum = ?", (d.isoformat() if d else str(datum),))
     conn.commit()

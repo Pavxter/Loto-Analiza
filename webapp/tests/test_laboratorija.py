@@ -228,6 +228,51 @@ def test_raspored():
     print("test_raspored: OK")
 
 
+def test_automatski_raspored():
+    import sqlite3
+    c = sqlite3.connect(":memory:")
+    ist = [(2026100, "2026-12-12", (1, 2, 3, 4, 5, 6, 7))]       # subota
+
+    def kola():
+        L.osvezi_raspored(c, ist, broj=8)
+        r = L.raspored_detaljno(c, ist)
+        return [(x["kolo"], x["datum"], x["izvor"]) for x in r["kola"]], [z["datum"] for z in r["bez_izvlacenja"]]
+
+    k, bez = kola()
+    assert [x[1] for x in k] == ["2026-12-15", "2026-12-18", "2026-12-22", "2026-12-25", "2026-12-29",
+                                 "2027-01-01", "2027-01-05", "2027-01-08"] and not bez
+    assert [x[0] for x in k][:6] == [2026101, 2026102, 2026103, 2026104, 2026105, 2027001]
+    # Vanredno kolo u nedelju pomera brojeve kola posle njega.
+    assert L.dodaj_vanredno(c, "2026-12-20") is None
+    k, _ = kola()
+    assert (2026103, "2026-12-20", "dodato") in k and (2026104, "2026-12-22", "auto") in k
+    assert L.dodaj_vanredno(c, "2026-12-22") is not None               # dan je zauzet
+    # Praznik: kolo uklonjeno → dan bez izvlačenja, sledeća kola dobijaju njegov broj.
+    L.obrisi_raspored(c, 2027001)
+    k, bez = kola()
+    assert bez == ["2027-01-01"] and (2027001, "2027-01-05", "auto") in k
+    # Pomereno kolo: petak 25.12 → subota 26.12, broj ostaje po redu.
+    assert L.pomeri_kolo(c, 2026105, "2026-12-26") is None
+    k, bez = kola()
+    assert (2026105, "2026-12-26", "dodato") in k and "2026-12-25" in bez
+    L.vrati_dan(c, "2027-01-01")
+    k, bez = kola()
+    assert bez == ["2026-12-25"] and (2027001, "2027-01-01", "auto") in k
+    # Novo izvučeno kolo: raspored ide napred, stari izuzeci se brišu.
+    ist.append((2026101, "2026-12-15", (1, 2, 3, 4, 5, 6, 8)))
+    ist.extend([(2026102, "2026-12-18", (1, 2, 3, 4, 5, 6, 9)), (2026103, "2026-12-20", (1, 2, 3, 4, 5, 6, 10)),
+                (2026104, "2026-12-22", (1, 2, 3, 4, 5, 6, 11)), (2026105, "2026-12-26", (1, 2, 3, 4, 5, 6, 12))])
+    k, bez = kola()
+    assert not bez and k[0] == (2026106, "2026-12-29", "auto") and len(k) == 8
+    # Broj uneti ručno se ne menja, a neslaganje sa redosledom se označava.
+    L.upisi_raspored(c, [(2026120, "2027-01-02")])
+    L.osvezi_raspored(c, ist, broj=8)
+    r = L.raspored_detaljno(c, ist)["kola"]
+    assert [x for x in r if x["kolo"] == 2026120][0]["izvor"] == "rucno"
+    assert any(x["neredosled"] for x in r)
+    print("test_automatski_raspored: OK")
+
+
 def test_premalo_kola():
     a = L.analiza(_slucajna(60))
     assert not a["ok"] and "100" in a["poruka"]
@@ -256,18 +301,35 @@ def test_api():
     assert r2["predlog"]["kontekst"]["datum"] == "2026-12-18"
     assert r2["rezultati"] == d["rezultati"]          # test se ne računa ponovo za drugi datum
     assert c.get("/api/laboratorija?datum=juce").status_code == 400
-    # Raspored: upis, predlog ga koristi, brisanje.
+    # Raspored: utorak i petak se postavljaju sami posle poslednjeg kola.
     poslednje = d["predlog"]["kontekst"]["kolo"] - 1
+    r = c.get("/api/laboratorija/raspored").json()
+    assert len(r["kola"]) == L.BROJ_AUTO_KOLA and all(x["izvor"] == "auto" for x in r["kola"])
+    assert all(x["dan"] in ("utorak", "petak") for x in r["kola"])
+    # Ručni upis sa brojem: predlog ga koristi.
     tekst = f"{poslednje + 1} 2030-03-05\n{poslednje + 2} 08.03.2030"
-    assert c.post("/api/laboratorija/raspored", json={"tekst": tekst}).json()["upisano"] == 2
+    r = c.post("/api/laboratorija/raspored", json={"tekst": tekst}).json()
+    assert r["upisano"] == 2 and [x["izvor"] for x in r["kola"] if x["kolo"] in (poslednje + 1, poslednje + 2)] == ["rucno", "rucno"]
     assert c.post("/api/laboratorija/raspored", json={"tekst": "xx"}).status_code == 400
-    assert len(c.get("/api/laboratorija/raspored").json()) == 2
     p = c.get("/api/laboratorija").json()["predlog"]
     assert p["kontekst"]["datum"] == "2030-03-05" and p["izvor_datuma"] == "raspored"
     p = c.get(f"/api/laboratorija?kolo={poslednje + 2}").json()["predlog"]
     assert p["kontekst"]["datum"] == "2030-03-08"
-    assert c.delete(f"/api/laboratorija/raspored/{poslednje + 1}").status_code == 200
-    assert [x["kolo"] for x in c.get("/api/laboratorija/raspored").json()] == [poslednje + 2]
+    r = c.delete(f"/api/laboratorija/raspored/{poslednje + 1}").json()
+    assert poslednje + 1 not in [x["kolo"] for x in r["kola"] if x["izvor"] == "rucno"]
+    # Vanredno kolo, pomeranje i dan bez izvlačenja preko API-ja.
+    r = c.delete(f"/api/laboratorija/raspored/{poslednje + 2}").json()
+    assert len(r["bez_izvlacenja"]) == 2           # ručno uneta kola su pomerila svoje redovne dane
+    prvo = c.get("/api/laboratorija/raspored").json()["kola"][0]
+    r = c.put(f"/api/laboratorija/raspored/{prvo['kolo']}", json={"datum": "2099-01-01"})
+    assert r.status_code == 200 and prvo["datum"] in [z["datum"] for z in r.json()["bez_izvlacenja"]]
+    assert c.post("/api/laboratorija/raspored/vanredno", json={"datum": "2099-01-01"}).status_code == 400
+    assert c.post("/api/laboratorija/raspored/vanredno", json={"datum": "juce"}).status_code == 400
+    r = c.delete(f"/api/laboratorija/raspored/bez-izvlacenja/{prvo['datum']}").json()
+    assert prvo["datum"] not in [z["datum"] for z in r["bez_izvlacenja"]] and r["kola"][0]["datum"] == prvo["datum"]
+    ukupno = len(r["kola"])
+    r = c.delete(f"/api/laboratorija/raspored/{r['kola'][-1]['kolo']}").json()     # dodati dan 2099
+    assert len(r["kola"]) == ukupno - 1
     # Predlog → Moji tiketi: upis za kolo iz predloga sa izvorom lab:<model>.
     p = c.get(f"/api/laboratorija?kolo={poslednje + 2}").json()["predlog"]
     for m in ("B", "K"):
@@ -294,6 +356,7 @@ def main():
     test_model_ciklusa()
     test_redosled()
     test_raspored()
+    test_automatski_raspored()
     test_premalo_kola()
     test_api()
     print("\nSVI TESTOVI LABORATORIJE: OK")
