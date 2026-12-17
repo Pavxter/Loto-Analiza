@@ -4,5 +4,8 @@ uvicorn[standard]
 python-multipart
 pandas
 scipy
+pyluach           # gematrija.py: hebrejski kalendar
+astral            # gematrija.py: zalazak sunca u Beogradu
+tzdata            # vremenska zona Europe/Belgrade i na Windowsu
 openpyxl
 pillow            # generisi_mapu.py: plocice za Mapu kombinacija
