@@ -97,6 +97,7 @@ function app() {
       { grupa: 'Predviđanje', id: 'laboratorija', naziv: 'Laboratorija modela', ico: '🔢', opis: 'Statistika, numerologija i hibrid kroz celu istoriju — naspram slučajnog izbora', period: false },
       { grupa: 'Predviđanje', id: 'pracenje', naziv: 'Praćenje unapred', ico: '📅', opis: 'Zamrznuti modeli zapisuju tikete pre svakog kola, posle izvlačenja se ocenjuju', period: false },
       { grupa: 'Predviđanje', id: 'sinteza', naziv: 'Sinteza', ico: '⚖️', opis: 'Svi metodi i testovi pod istim sudom — jedna tabela, jedna korekcija', period: false },
+      { grupa: 'Moja igra', id: 'popularnost', naziv: 'Popularnost kombinacija', ico: '👥', opis: 'Koje kombinacije ljudi retko igraju — da se dobitak ređe deli', period: false },
       { grupa: 'Moja igra', id: 'tiketi', naziv: 'Moji tiketi', ico: '🎟️', opis: 'Dnevnik odigranih kombinacija po kolima', period: false },
       { grupa: null, id: 'podaci', naziv: 'Podaci', ico: '🗄️', opis: 'Unos kola i uvoz istorije', period: false },
     ],
@@ -153,6 +154,7 @@ function app() {
            eProzor: 50, rasporedTekst: '', otvoriRaspored: false,
            rasp: { kola: [], bez_izvlacenja: [] }, vanDatum: '' },
     pr: { podaci: null, radi: false, prikazKola: 10 },
+    pop: { podaci: null, radi: false, unos: '', ocena: null, prikazKola: 20 },
 
     aktivna() { return this.strane.find(s => s.id === this.strana) || this.strane[0]; },
     nazivIgre() { return (this.igre.find(g => g.id === this.igra) || this.igre[0]).naziv; },
@@ -185,6 +187,7 @@ function app() {
         haos: () => this.ucitajHaos(),
         laboratorija: () => this.ucitajLab(),
         pracenje: () => this.ucitajPracenje(),
+        popularnost: () => this.ucitajPopularnost(),
         statistika: () => this.ucitajStatistiku(),
         razlicitost: () => this.ucitajRazlicitost(),
         rangiranje: () => this.ucitajRang(),
@@ -197,6 +200,72 @@ function app() {
         podaci: () => this.ucitajIstoriju(),
       }[this.strana];
       if (f) f();
+    },
+
+    // ---------- Popularnost kombinacija (broj dobitnika iz službenih izveštaja) ----------
+    async ucitajPopularnost(osvezi = false) {
+      const p = this.pop;
+      if (p.podaci && !osvezi) { this.$nextTick(() => this.crtajPopularnost()); return; }
+      p.radi = true;
+      try {
+        p.podaci = await jget('/api/popularnost');
+        this.$nextTick(() => this.crtajPopularnost());
+      } catch (e) { this.toast('Greška: ' + e.message, 'err'); }
+      finally { p.radi = false; }
+    },
+    popProcenat(x) { return x == null ? '—' : (x >= 1 ? '+' : '−') + this.grBroj(Math.abs(x - 1) * 100, 0) + ' %'; },
+    popP(p) { return p == null ? '—' : (p < 1e-6 ? 'p < 0,000001' : 'p = ' + this.grBroj(p, 4)); },
+    popOpis(o) {
+      if (o == null) return '';
+      if (o < 0.85) return 'retko igrana';
+      if (o > 1.15) return 'često igrana';
+      return 'tipična';
+    },
+    async popOceni() {
+      const br = (this.pop.unos.match(/\d+/g) || []).map(Number);
+      try { this.pop.ocena = await jget('/api/popularnost/oceni?brojevi=' + br.join(',')); }
+      catch (e) { this.pop.ocena = null; this.toast(e.message, 'err'); }
+    },
+    popZakljucak() {
+      const d = this.pop.podaci; if (!d || !d.dovoljno) return '';
+      const pr = d.provera.model4, pe = d.petine;
+      if (!d.radi) return `Model ne predviđa popularnost bolje od slučaja na kolima koja nije video (ρ = ${this.grBroj(pr.rho, 2)}, ${this.popP(pr.p)}), pa ocenama kombinacija ne treba verovati.`;
+      return `Popularnost se može predvideti. Model naučen na prvih 70 % kola je na poslednjih ${pr.kola} kola pogodio koliko će biti dobitnika `
+        + `(ρ = ${this.grBroj(pr.rho, 2)}, ${this.popP(pr.p)}). U petini kola za koju je predvideo najmanje igrača bilo je `
+        + `${this.popProcenat(pe[0].dobitnika5)} dobitnika sa 5 pogodaka od tipičnog, a u petini sa najviše igrača ${this.popProcenat(pe[4].dobitnika5)}. `
+        + 'Šanse za dobitak su iste za svaku kombinaciju; menja se samo sa koliko ljudi bi se dobitak delio.';
+    },
+    crtajPopularnost(pokusaj = 0) {
+      const d = this.pop.podaci; if (!d || !d.dovoljno) return;
+      const el = document.getElementById('pop-brojevi');
+      if (!el || !el.clientWidth) {
+        if (this.strana === 'popularnost' && pokusaj < 40) setTimeout(() => this.crtajPopularnost(pokusaj + 1), 50);
+        return;
+      }
+      const tt = { trigger: 'axis', backgroundColor: '#1c2330', borderColor: '#262d3a', textStyle: { color: '#e6edf3' } };
+      crtaj('pop-brojevi', {
+        ...bazaOpcija(), tooltip: { ...tt, valueFormatter: v => (v >= 0 ? '+' : '') + this.grBroj(v, 1) + ' %' },
+        grid: { left: 50, right: 12, top: 20, bottom: 40 },
+        xAxis: { type: 'category', data: d.tezine.map(t => t.broj), name: 'broj', nameLocation: 'middle', nameGap: 26 },
+        yAxis: { type: 'value', name: 'igrača više/manje', nameLocation: 'middle', nameGap: 38, axisLabel: { formatter: v => v + ' %' }, splitLine: { lineStyle: { color: BOJE.mreza } } },
+        series: [{ type: 'bar', data: d.tezine.map(t => ({ value: Math.round(t.efekat * 1000) / 10,
+          itemStyle: { color: t.efekat >= 0 ? BOJE.vruc : BOJE.hladan } })) }],
+      });
+      crtaj('pop-petine', {
+        ...bazaOpcija(), tooltip: { ...tt, valueFormatter: v => this.grBroj(v, 2) + '×' },
+        grid: { left: 50, right: 12, top: 20, bottom: 40 },
+        xAxis: { type: 'category', data: ['najmanje', '2.', '3.', '4.', 'najviše'], name: 'predviđena popularnost (petina test kola)', nameLocation: 'middle', nameGap: 26 },
+        yAxis: { type: 'value', name: 'dobitnika sa 5 / tipično', nameLocation: 'middle', nameGap: 36, min: 0, splitLine: { lineStyle: { color: BOJE.mreza } } },
+        series: [{ type: 'bar', data: d.petine.map(x => ({ value: x.dobitnika5, itemStyle: { color: x.dobitnika5 >= 1 ? BOJE.vruc : BOJE.hladan } })),
+          markLine: { silent: true, symbol: 'none', data: [{ yAxis: 1 }], lineStyle: { color: BOJE.tekst, type: 'dashed' }, label: { formatter: 'tipično', color: BOJE.tekst, position: 'insideStartTop' } } }],
+      });
+      crtaj('pop-do31', {
+        ...bazaOpcija(), tooltip: { ...tt, valueFormatter: v => this.grBroj(v, 2) + '×' },
+        grid: { left: 50, right: 12, top: 20, bottom: 40 },
+        xAxis: { type: 'category', data: d.do31.map(x => x.do31), name: 'koliko izvučenih brojeva je ≤ 31', nameLocation: 'middle', nameGap: 26 },
+        yAxis: { type: 'value', name: 'dobitnika sa 5 / tipično', nameLocation: 'middle', nameGap: 36, min: 0, splitLine: { lineStyle: { color: BOJE.mreza } } },
+        series: [{ type: 'bar', data: d.do31.map(x => ({ value: x.puta, itemStyle: { color: x.puta >= 1 ? BOJE.vruc : BOJE.hladan } })) }],
+      });
     },
 
     // ---------- Test haosa (Ljapunov, Takens, predviđanje najbližim susedima) ----------

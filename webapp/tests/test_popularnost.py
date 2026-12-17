@@ -98,7 +98,7 @@ def test_csv_i_baza():
             w = csv.writer(f)
             w.writerow(pop.KOLONE)
             for r in red:
-                w.writerow([r["kolo"], r["datum"], " ".join(map(str, r["brojevi"])), r["uplata"]] +
+                w.writerow([r["kolo"], r["datum"], "", " ".join(map(str, r["brojevi"])), r["uplata"]] +
                            [x for k in (7, 6, 5, 4, 3) for x in (r[f"dob{k}"], "")] + ["", "", ""])
         p_db = os.path.join(d, "t.db")
         baza.postavi_bazu(p_db)
@@ -116,10 +116,29 @@ def test_csv_i_baza():
     print("test_csv_i_baza: OK")
 
 
+def test_pravi_csv():
+    """podaci/loto_dobitnici.csv (službeni izveštaji DLS): oblik i osnovna doslednost."""
+    if not os.path.exists(pop.PUTANJA_CSV):
+        print("test_pravi_csv: preskočeno (nema CSV-a)")
+        return
+    red = pop.citaj_csv()
+    assert len(red) >= 1500
+    kolo = [r["kolo"] for r in red]
+    assert kolo == sorted(kolo) and len(set(kolo)) == len(kolo)
+    puni = [r for r in red if r["uplata"]]
+    assert len(puni) >= len(red) - 5
+    for r in puni:
+        assert len(set(int(x) for x in r["kombinacija"].split())) == 7, r["kolo"]
+        if r["fond_ukupno"]:
+            assert abs(r["fond_ukupno"] / r["uplata"] - 0.5) < 0.01, r["kolo"]
+    print(f"test_pravi_csv: OK ({len(red)} kola)")
+
+
 def test_api():
     from webapp.core import baza, konfig
     red = _sinteticka(n=300)
     konfig.PUTANJA_BAZE = os.path.join(tempfile.mkdtemp(), "pop.db")
+    pop.PUTANJA_CSV = os.path.join(tempfile.mkdtemp(), "nema.csv")   # ne uvozi pravi CSV iz repoa
     baza.postavi_bazu()
     conn = baza.konekcija()
     for r in red:
@@ -146,5 +165,6 @@ if __name__ == "__main__":
     test_nasumicni_igraci()
     test_premalo()
     test_csv_i_baza()
+    test_pravi_csv()
     test_api()
     print("Svi testovi popularnosti prošli.")

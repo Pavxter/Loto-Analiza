@@ -1318,8 +1318,9 @@ def api_laboratorija(kolo: Optional[int] = None, datum: str = ""):
 # ---------------------------------------------------------------------------
 
 def _popularnost():
-    """Analiza popularnosti; pre računa uvozi nova kola iz podaci/loto_dobitnici.csv."""
-    conn = baza.konekcija()
+    """Analiza popularnosti; pre računa uvozi nova kola iz podaci/loto_dobitnici.csv.
+    Izveštaji su za Loto 7/39, pa se uvek koristi baza Lota, bez obzira na izabranu igru."""
+    conn = baza.konekcija(konfig.putanja_baze(konfig.PODRAZUMEVANA_IGRA))
     try:
         if popularnost.uvezi_ako_treba(conn):
             _kes().pop(("popularnost", _kes().get("verzija", 0)), None)
@@ -1338,7 +1339,7 @@ def api_popularnost():
     a = _popularnost()
     rez = {k: v for k, v in a.items() if not k.startswith("_")}
     if a.get("dovoljno"):
-        rez["predlog"] = popularnost.najredje(a["_beta"], a["_norm"], koliko=5)
+        rez["predlog"] = popularnost.najredje(a["_beta"], a["_norm"], koliko=5, nagib5=a["_nagib5"])
     return rez
 
 
@@ -1354,7 +1355,8 @@ def api_popularnost_oceni(brojevi: str):
     a = _popularnost()
     if not a.get("dovoljno"):
         raise HTTPException(400, a.get("poruka", "Nema dovoljno podataka."))
-    return {"brojevi": komb, "ocena": round(popularnost.oceni(komb, a["_beta"], a["_norm"]), 4),
+    o4, o5 = popularnost.oceni(komb, a["_beta"], a["_norm"], a["_nagib5"])
+    return {"brojevi": komb, "ocena": round(o4, 4), "ocena5": round(o5, 4),
             "sabloni": popularnost.sabloni(komb), "radi": a["radi"]}
 
 

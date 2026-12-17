@@ -1444,6 +1444,108 @@
         </template>
       </section>
 
+      <!-- ============ POPULARNOST KOMBINACIJA ============ -->
+      <section x-show="strana==='popularnost'">
+        <div class="card">
+          <h3>Koje kombinacije ljudi retko igraju</h3>
+          <p class="hint" style="margin:6px 0 0">
+            Svaka kombinacija ima iste šanse. Ali za 5, 6 i 7 pogodaka fond se <strong>deli</strong> među dobitnicima, pa ista petica
+            isplati više kada istu kombinaciju igra manje ljudi. Trojka i četvorka imaju fiksne iznose i tu ovo ne menja ništa.
+            Podaci su iz službenih izveštaja Državne lutrije Srbije: za svako kolo uplata i broj dobitnika po kategoriji.
+            Ako bi svi igrali nasumično, broj dobitnika bi zavisio samo od uplate; kada je veći, dobitnu kombinaciju je igralo više ljudi.
+          </p>
+        </div>
+
+        <template x-if="pop.radi && !pop.podaci">
+          <div class="center-load"><div class="spinner"></div>Računam popularnost…</div>
+        </template>
+        <template x-if="pop.podaci && !pop.podaci.dovoljno">
+          <div class="card" style="margin-top:16px"><p class="muted" x-text="pop.podaci.poruka"></p></div>
+        </template>
+        <template x-if="pop.podaci && pop.podaci.dovoljno">
+          <div>
+            <div class="card" style="margin-top:16px">
+              <h3>Zaključak <span class="muted" style="font-weight:400; font-size:12px"
+                  x-text="'— ' + pop.podaci.kola.toLocaleString('sr-RS') + ' kola, ' + pop.podaci.period[0] + ' – ' + pop.podaci.period[1] + ', ' + pop.podaci.verzija"></span></h3>
+              <div class="grid g-4" style="margin:10px 0">
+                <div class="kpi"><span class="label">Predviđanje na novim kolima</span><span class="value sm">
+                  <span class="tag" :class="pop.podaci.radi ? 'ok' : 'warn'" x-text="pop.podaci.radi ? 'Radi' : 'Ne radi'"></span></span></div>
+                <div class="kpi"><span class="label">Korelacija (ρ)</span><span class="value sm" x-text="grBroj(pop.podaci.provera.model4.rho, 2)"></span></div>
+                <div class="kpi"><span class="label">Najmanje igrana petina</span><span class="value sm" x-text="popProcenat(pop.podaci.petine[0].dobitnika5)"></span></div>
+                <div class="kpi"><span class="label">Najviše igrana petina</span><span class="value sm" x-text="popProcenat(pop.podaci.petine[4].dobitnika5)"></span></div>
+              </div>
+              <p style="margin:0" x-text="popZakljucak()"></p>
+            </div>
+
+            <div class="grid g-2" style="margin-top:16px">
+              <div class="card"><h3>Provera na kolima koja model nije video</h3>
+                <p class="hint">Poslednjih 30 % kola podeljeno je na petine po tome koliko igrača je model predvideo. Stubić je stvaran
+                  broj dobitnika sa 5 pogodaka u odnosu na tipičan za tu uplatu.</p>
+                <div id="pop-petine" class="chart"></div>
+              </div>
+              <div class="card"><h3>Datumi: brojevi do 31</h3>
+                <p class="hint">Mnogi igraju rođendane i datume. Kada je izvučeno više brojeva do 31, dobitnika ima više.</p>
+                <div id="pop-do31" class="chart"></div>
+              </div>
+            </div>
+
+            <div class="card" style="margin-top:16px"><h3>Koliko je koji broj popularan</h3>
+              <p class="hint">Za koliko procenata se menja broj dobitnika kada je taj broj među izvučenima, uz isti ostatak kombinacije.
+                Crveno: igra se više od proseka, plavo: manje.</p>
+              <div id="pop-brojevi" class="chart"></div>
+              <p class="hint" style="margin:8px 0 0">
+                Šabloni (uz iste brojeve): par uzastopnih <span x-text="popProcenat(1 + pop.podaci.sabloni.uzastopni)"></span>,
+                svaki broj više u aritmetičkom nizu <span x-text="popProcenat(1 + pop.podaci.sabloni.niz)"></span>,
+                svaki broj više sa istom poslednjom cifrom <span x-text="popProcenat(1 + pop.podaci.sabloni.zavrsetak)"></span>.
+              </p>
+            </div>
+
+            <div class="grid g-2" style="margin-top:16px">
+              <div class="card"><h3>Oceni svoju kombinaciju</h3>
+                <div style="display:flex; gap:8px; margin:8px 0">
+                  <input class="inp" placeholder="npr. 3 7 12 19 23 28 35" x-model="pop.unos" @keydown.enter="popOceni()">
+                  <button class="btn" @click="popOceni()">Oceni</button>
+                </div>
+                <template x-if="pop.ocena">
+                  <div>
+                    <div class="balls" style="margin:6px 0"><template x-for="b in pop.ocena.brojevi" :key="b"><div class="ball sm" x-text="b"></div></template></div>
+                    <p style="margin:6px 0 0">Procena: <strong x-text="popOpis(pop.ocena.ocena5)"></strong>.
+                      Dobitnika sa 5 pogodaka bilo bi oko <strong x-text="popProcenat(pop.ocena.ocena5)"></strong> u odnosu na tipičnu kombinaciju,
+                      pa bi petica u proseku isplatila oko <strong x-text="grBroj(1 / pop.ocena.ocena5, 2) + '×'"></strong> tipičnog iznosa.</p>
+                  </div>
+                </template>
+              </div>
+              <div class="card"><h3>Primeri retko igranih kombinacija</h3>
+                <p class="hint">Iz 20.000 nasumičnih kombinacija, pet sa najmanjom procenjenom popularnošću. Šanse su iste kao za bilo koju drugu.</p>
+                <table class="tbl"><thead><tr><th>Kombinacija</th><th>Dobitnika sa 5</th></tr></thead>
+                  <tbody><template x-for="x in (pop.podaci.predlog || [])" :key="x.brojevi.join('-')">
+                    <tr><td><div class="balls"><template x-for="b in x.brojevi" :key="b"><div class="ball sm" x-text="b"></div></template></div></td>
+                      <td x-text="popProcenat(x.ocena5)"></td></tr>
+                  </template></tbody></table>
+                <button class="btn" style="margin-top:8px" @click="ucitajPopularnost(true)">Novi primeri</button>
+              </div>
+            </div>
+
+            <div class="card" style="margin-top:16px"><h3>Kola</h3>
+              <table class="tbl" style="margin-top:6px">
+                <thead><tr><th>Kolo</th><th>Datum</th><th>Kombinacija</th><th>Dobitnika 5</th><th>Iznos 5</th><th>Dobitnika 6</th><th>Igrača u odnosu na tipično</th></tr></thead>
+                <tbody>
+                  <template x-for="k in pop.podaci.kolo_lista.slice().reverse().slice(0, pop.prikazKola)" :key="k.kolo">
+                    <tr><td x-text="formatKolo(k.kolo)"></td><td class="muted" x-text="k.datum"></td>
+                      <td><div class="balls"><template x-for="b in k.brojevi" :key="b"><div class="ball sm" x-text="b"></div></template></div></td>
+                      <td x-text="k.dob5 == null ? '—' : k.dob5.toLocaleString('sr-RS')"></td>
+                      <td x-text="k.iznos5 == null ? '—' : grBroj(k.iznos5, 0)"></td>
+                      <td x-text="k.dob6 == null ? '—' : k.dob6"></td>
+                      <td x-text="k.indeks5 == null ? '—' : popProcenat(Math.exp(k.indeks5))"></td></tr>
+                  </template>
+                </tbody>
+              </table>
+              <button class="btn" style="margin-top:8px" x-show="pop.prikazKola < pop.podaci.kolo_lista.length" @click="pop.prikazKola += 50">Prikaži još</button>
+            </div>
+          </div>
+        </template>
+      </section>
+
       <section x-show="strana==='pracenje'">
         <div class="card">
           <h3>Praćenje unapred: modeli zapisuju tikete pre kola</h3>

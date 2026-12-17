@@ -27,10 +27,15 @@ promena pravila = nova verzija):
 3. **Provera na budućnosti.** Model se uči na prvih 70 % kola, a ocenjuje na
    poslednjih 30 %: Spirmanova korelacija predviđenog i posmatranog indeksa za
    5 pogodaka. Tek ako je značajna (p < 0,05) ocena kombinacija ima smisla.
+   Uz to: test kola podeljena na petine po predviđanju i za svaku petinu stvaran
+   broj dobitnika sa 5 u odnosu na tipično (dodato posle prvog pokretanja, kao
+   prikaz iste provere; model i pravila nisu menjani).
 
 4. **Ocena kombinacije.** exp(predviđeni log-efekat) normalizovan tako da je
    prosek nasumičnih kombinacija 1. Vrednost 0,6 znači „ovu kombinaciju igra oko
-   40 % manje ljudi od tipične", pa bi petica u proseku isplatila ~1/0,6 puta više.
+   40 % manje ljudi od tipične". Za 5 pogodaka efekat je jači, pa se ocena za
+   peticu dobija kao ocena^nagib5, gde je nagib5 regresija indeksa za 5 na
+   predviđanje (opisno, na svim kolima).
 """
 
 import csv
@@ -57,7 +62,7 @@ ALFA = 0.05
 PUTANJA_CSV = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__)))), "podaci", "loto_dobitnici.csv")
 
-KOLONE = ["kolo", "datum", "redosled", "uplata_loto",
+KOLONE = ["kolo", "datum", "redosled", "kombinacija", "uplata_loto",
           "dob7", "iznos7", "dob6", "iznos6", "dob5", "iznos5",
           "dob4", "iznos4", "dob3", "iznos3", "fond_ukupno", "prenos_dzekpot", "pdf"]
 
@@ -81,8 +86,12 @@ P = {k: _verovatnoca(k) for k in KATEGORIJE}
 # ---------------------------------------------------------------------------
 
 def postavi_tabelu(conn):
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE name='dobitnici'").fetchone():
+        kol = {r[1] for r in conn.execute("PRAGMA table_info(dobitnici)")}
+        if "kombinacija" not in kol:
+            conn.execute("ALTER TABLE dobitnici ADD COLUMN kombinacija TEXT")
     conn.execute("""CREATE TABLE IF NOT EXISTS dobitnici (
-        kolo INTEGER PRIMARY KEY, datum TEXT, redosled TEXT, uplata REAL,
+        kolo INTEGER PRIMARY KEY, datum TEXT, redosled TEXT, kombinacija TEXT, uplata REAL,
         dob7 INTEGER, iznos7 REAL, dob6 INTEGER, iznos6 REAL, dob5 INTEGER, iznos5 REAL,
         dob4 INTEGER, iznos4 REAL, dob3 INTEGER, iznos3 REAL,
         fond_ukupno REAL, prenos_dzekpot REAL, pdf TEXT)""")
@@ -96,14 +105,15 @@ def _broj(v, tip=float):
     return tip(float(v.replace(",", ".")))
 
 
-def citaj_csv(putanja=PUTANJA_CSV):
+def citaj_csv(putanja=None):
     """Redovi CSV-a kao rečnici sa brojevima; prazna polja su None."""
     redovi = []
-    with open(putanja, encoding="utf-8-sig", newline="") as f:
+    with open(putanja or PUTANJA_CSV, encoding="utf-8-sig", newline="") as f:
         for r in csv.DictReader(f):
             redovi.append({
                 "kolo": int(r["kolo"]), "datum": r.get("datum") or None,
                 "redosled": (r.get("redosled") or "").strip() or None,
+                "kombinacija": (r.get("kombinacija") or "").strip() or None,
                 "uplata": _broj(r.get("uplata_loto")),
                 **{f"dob{k}": _broj(r.get(f"dob{k}"), int) for k in KATEGORIJE},
                 **{f"iznos{k}": _broj(r.get(f"iznos{k}")) for k in KATEGORIJE},
@@ -117,7 +127,7 @@ def citaj_csv(putanja=PUTANJA_CSV):
 def uvezi(conn, redovi):
     """Upisuje (ili zamenjuje) redove u tabelu dobitnici. Vraća broj upisanih."""
     postavi_tabelu(conn)
-    kol = ["kolo", "datum", "redosled", "uplata"] + \
+    kol = ["kolo", "datum", "redosled", "kombinacija", "uplata"] + \
         [x for k in (7, 6, 5, 4, 3) for x in (f"dob{k}", f"iznos{k}")] + \
         ["fond_ukupno", "prenos_dzekpot", "pdf"]
     conn.executemany(
@@ -127,8 +137,9 @@ def uvezi(conn, redovi):
     return len(redovi)
 
 
-def uvezi_ako_treba(conn, putanja=PUTANJA_CSV):
+def uvezi_ako_treba(conn, putanja=None):
     """Ako CSV iz repoa ima kola kojih nema u bazi, uvezi ih. Vraća broj novih."""
+    putanja = putanja or PUTANJA_CSV
     postavi_tabelu(conn)
     if not os.path.exists(putanja):
         return 0
@@ -139,16 +150,16 @@ def uvezi_ako_treba(conn, putanja=PUTANJA_CSV):
 
 
 def podaci_iz_conn(conn):
-    """Spojeni redovi: dobitnici + izvučeni brojevi iz istorijski_rezultati, hronološki."""
+    """Redovi sa dobitnicima i izvučenim brojevima, hronološki. Brojevi se uzimaju iz
+    službenog izveštaja (kolona kombinacija/redosled); baza je rezerva za stare CSV-ove."""
     postavi_tabelu(conn)
     izv = {int(r[0]): tuple(int(x) for x in r[1:8]) for r in conn.execute(
         "SELECT kolo, b1, b2, b3, b4, b5, b6, b7 FROM istorijski_rezultati")}
     out = []
     for r in conn.execute("SELECT * FROM dobitnici ORDER BY kolo"):
         d = dict(zip([c[0] for c in conn.execute("SELECT * FROM dobitnici LIMIT 0").description], r))
-        br = izv.get(d["kolo"])
-        if br is None and d.get("redosled"):
-            br = tuple(int(x) for x in d["redosled"].split())
+        tekst = d.get("kombinacija") or d.get("redosled")
+        br = tuple(int(x) for x in tekst.replace(",", " ").split()) if tekst else izv.get(d["kolo"])
         if not br or len(set(br)) != K or d.get("uplata") in (None, 0):
             continue
         d["brojevi"] = tuple(sorted(br))
@@ -287,6 +298,16 @@ def analiza(redovi):
         rho, p2 = stats.spearmanr(pred[ok], obs[ok])
         p1 = p2 / 2 if rho > 0 else 1 - p2 / 2   # jednostrano: očekujemo pozitivnu vezu
         provera[f"model{k}"] = {"rho": _f(rho), "p": _f(p1, 6), "kola": int(ok.sum())}
+    # Isto, u jeziku isplate: kola sa test dela podeljena na petine po predviđenoj
+    # popularnosti i za svaku petinu koliko je dobitnika sa 5 bilo u odnosu na tipično.
+    _, b70 = _fit(redovi[:granica], 4)
+    pred = np.array([_x(r["brojevi"]) @ b70 for r in redovi[granica:]])
+    i5 = idx[5][granica:]
+    granice = np.quantile(pred, [0.2, 0.4, 0.6, 0.8])
+    grupa = np.digitize(pred, granice)
+    petine = [{"petina": j + 1, "kola": int((grupa == j).sum()),
+               "dobitnika5": _f(math.exp(np.nanmean(i5[grupa == j])))} for j in range(5)]
+
     # Glavni model (unapred izabran): uči se na 4 pogotka, ocenjuje na 5.
     glavna = provera["model4"]
     radi = glavna["p"] is not None and glavna["p"] < ALFA and glavna["rho"] > 0
@@ -294,6 +315,11 @@ def analiza(redovi):
     # Konačni model na svim kolima (4 pogotka: najviše podataka, najmanje buke).
     _, b = _fit(redovi, 4)
     norm = _normalizator(b)
+    # Model se uči na 4 pogotka; za 5 pogodaka efekat je jači (više zajedničkih brojeva).
+    # Nagib: koliko se log-indeks za 5 menja po jedinici predviđenog log-efekta.
+    pred_sve = np.array([_x(r["brojevi"]) @ b for r in redovi])
+    ok = np.isfinite(idx[5])
+    nagib5 = float(np.polyfit(pred_sve[ok] - pred_sve[ok].mean(), idx[5][ok], 1)[0])
     tezine = [{"broj": i + 1, "efekat": _f(math.exp(b[i]) - 1)} for i in range(MAX_BROJ)]
     sab = {"uzastopni": _f(math.exp(b[MAX_BROJ]) - 1), "niz": _f(math.exp(b[MAX_BROJ + 1]) - 1),
            "zavrsetak": _f(math.exp(b[MAX_BROJ + 2]) - 1)}
@@ -312,21 +338,25 @@ def analiza(redovi):
                      "uplata": r["uplata"], **{f"dob{k}": r.get(f"dob{k}") for k in KATEGORIJE},
                      "iznos5": r.get("iznos5"), "iznos6": r.get("iznos6"),
                      **{f"indeks{k}": _f(idx[k][i]) for k in (3, 4, 5, 6)},
-                     "ocena": _f(math.exp(_x(r["brojevi"]) @ b - norm))})
+                     "ocena": _f(math.exp(_x(r["brojevi"]) @ b - norm)),
+                     "ocena5": _f(math.exp(nagib5 * (_x(r["brojevi"]) @ b - norm)))})
 
     return {"verzija": VERZIJA, "dovoljno": True, "kola": n,
             "period": [redovi[0]["datum"], redovi[-1]["datum"]],
-            "provera": provera, "radi": bool(radi), "alfa": ALFA,
+            "provera": provera, "radi": bool(radi), "alfa": ALFA, "petine": petine,
+            "nagib5": _f(nagib5),
             "tezine": tezine, "sabloni": sab, "sabloni_opis": SABLONI, "do31": do31,
-            "kolo_lista": kola, "_beta": b.tolist(), "_norm": norm}
+            "kolo_lista": kola, "_beta": b.tolist(), "_norm": norm, "_nagib5": nagib5}
 
 
-def oceni(komb, beta, norm):
-    """Relativna popularnost kombinacije (1 = tipična nasumična kombinacija)."""
-    return float(math.exp(_x(tuple(komb)) @ np.asarray(beta) - norm))
+def oceni(komb, beta, norm, nagib5=1.0):
+    """Relativna popularnost kombinacije (1 = tipična nasumična kombinacija):
+    (ocena za 4 pogotka, ocena za 5 pogodaka)."""
+    v = float(_x(tuple(komb)) @ np.asarray(beta) - norm)
+    return math.exp(v), math.exp(nagib5 * v)
 
 
-def najredje(beta, norm, koliko=5, kandidata=20000, seed=None):
+def najredje(beta, norm, koliko=5, kandidata=20000, seed=None, nagib5=1.0):
     """Iz nasumičnih kandidata vrati `koliko` kombinacija sa najmanjom ocenom."""
     rng = np.random.default_rng(seed)
     b = np.asarray(beta)
@@ -339,7 +369,8 @@ def najredje(beta, norm, koliko=5, kandidata=20000, seed=None):
         if kand[i] in vidjeno:
             continue
         vidjeno.add(kand[i])
-        out.append({"brojevi": list(kand[i]), "ocena": _f(math.exp(oc[i]))})
+        out.append({"brojevi": list(kand[i]), "ocena": _f(math.exp(oc[i])),
+                    "ocena5": _f(math.exp(nagib5 * oc[i]))})
         if len(out) == koliko:
             break
     return out
