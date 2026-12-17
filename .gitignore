@@ -33,3 +33,6 @@ gemini.md
 
 # Generisane plocice mape (pravi ih generisi_mapu.py; ~31 MB za sve slojeve)
 webapp/static/mapa/
+
+# Službeni PDF izveštaji Lutrije (preuzimaju se lokalno; u repou je samo izvučeni CSV)
+podaci_lutrija/

@@ -21,7 +21,7 @@ from pydantic import BaseModel
 
 from webapp.core import (konfig, baza, analitika, rangiranje, generator, bektest,
                          prognoza, razlicitost, istorija, mapa, sinteza, sekvencijalni,
-                         odigrano, graditelj, haos, laboratorija, pracenje)
+                         odigrano, graditelj, haos, laboratorija, pracenje, popularnost)
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 
@@ -1311,6 +1311,51 @@ def api_laboratorija(kolo: Optional[int] = None, datum: str = ""):
     if rez.get("ok"):
         rez["predlog"] = laboratorija.predlog(ist, kolo, datum or None, rasp)
     return rez
+
+
+# ---------------------------------------------------------------------------
+# Popularnost kombinacija — koliko ljudi igra dobitnu kombinaciju (službeni izveštaji DLS)
+# ---------------------------------------------------------------------------
+
+def _popularnost():
+    """Analiza popularnosti; pre računa uvozi nova kola iz podaci/loto_dobitnici.csv."""
+    conn = baza.konekcija()
+    try:
+        if popularnost.uvezi_ako_treba(conn):
+            _kes().pop(("popularnost", _kes().get("verzija", 0)), None)
+        kljuc = ("popularnost", _kes().get("verzija", 0))
+        if kljuc not in _kes():
+            _kes()[kljuc] = popularnost.analiza(popularnost.podaci_iz_conn(conn))
+        return _kes()[kljuc]
+    finally:
+        conn.close()
+
+
+@app.get("/api/popularnost")
+def api_popularnost():
+    """Indeks popularnosti svakog kola, težine brojeva i šablona, provera na budućnosti
+    i nekoliko kombinacija koje model smatra najređe igranim."""
+    a = _popularnost()
+    rez = {k: v for k, v in a.items() if not k.startswith("_")}
+    if a.get("dovoljno"):
+        rez["predlog"] = popularnost.najredje(a["_beta"], a["_norm"], koliko=5)
+    return rez
+
+
+@app.get("/api/popularnost/oceni")
+def api_popularnost_oceni(brojevi: str):
+    """Ocena jedne kombinacije: 1 = tipična, 0,6 = igra je oko 40 % manje ljudi."""
+    try:
+        komb = sorted({int(x) for x in brojevi.replace(" ", "").split(",") if x})
+    except ValueError:
+        raise HTTPException(400, "Brojevi moraju biti celi brojevi razdvojeni zarezom.")
+    if len(komb) != konfig.BROJEVA_U_KOMBINACIJI or komb[0] < 1 or komb[-1] > konfig.MAX_BROJ:
+        raise HTTPException(400, f"Potrebno je {konfig.BROJEVA_U_KOMBINACIJI} različitih brojeva 1-{konfig.MAX_BROJ}.")
+    a = _popularnost()
+    if not a.get("dovoljno"):
+        raise HTTPException(400, a.get("poruka", "Nema dovoljno podataka."))
+    return {"brojevi": komb, "ocena": round(popularnost.oceni(komb, a["_beta"], a["_norm"]), 4),
+            "sabloni": popularnost.sabloni(komb), "radi": a["radi"]}
 
 
 def _posle_promene_istorije():
