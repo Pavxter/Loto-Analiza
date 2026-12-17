@@ -1,4 +1,4 @@
-"""GEMATRIJA 7/39, verzija pravila v1.0: hebrejska numerologija i kalendar kao izvor
+"""GEMATRIJA 7/39, verzija pravila v2.0: hebrejska numerologija i kalendar kao izvor
 karakteristika, pod istim walk-forward uslovima kao ostali modeli Laboratorije.
 
 Implementacija dokumenta „GEMATRIA 7/39 — eksperimentalni modul". Sva pravila ispod
@@ -47,6 +47,20 @@ rezultatu; svaka izmena mora da poveća VERZIJA.
    verzije pravila, modela i datuma, pa je tiket za isti datum uvek isti.
    Statistička osnova (Model A) i slučajna kontrola (K) su već u Laboratoriji.
 
+7. v2.0 (dodato posle v1.0, pravila v1.0 i tiketi GEM-GREG/HEB/OBA ostaju isti)
+   redna (Mispar Siduri): redni broj slova u alfabetu, א=1 … ת=22; završni = osnovno slovo.
+   Atbash: א↔ת, ב↔ש, ג↔ר … (završni oblik se prvo svodi na osnovno slovo), pa
+     standardna gematrija transformisanog zapisa.
+   Analiza korelacija: karakteristika = (vrednost, transformacija); indikatori se
+     porede na svim utorcima i petkovima 2000–2039 (samo kalendar). |r| ≥ 0,95 je
+     duplikat, zadržava se ranija po redosledu VREDNOSTI_HEB2. Nađena su tri
+     duplikata: koren redne = koren standardne (redni broj ≡ vrednost mod 9),
+     koren male = koren standardne, sefira proširene = sefira standardne.
+   GEM-SIDURI  samo redna vrednost (3 indikatora)
+   GEM-ATBASH  samo Atbash vrednost (3 indikatora)
+   GEM-HEB2    sedam hebrejskih vrednosti bez duplikata (18 indikatora)
+   Notarikon, moduli 22 i 78 i lunarni ciklusi namerno nisu uključeni.
+
 Provera: isti walk-forward, tačna hipergeometrijska p, Holm preko svih testiranih
 modela Laboratorije, plus permutacioni test (izvučene kombinacije se preraspodele
 po kolima, datumi ostaju) i bootstrap 95 % interval, kao kod NUM-LOTTO.
@@ -66,7 +80,7 @@ from astral import Observer
 from astral.sun import sunset
 from pyluach import dates as hdates
 
-VERZIJA = "GEMATRIJA-739 v1.0"
+VERZIJA = "GEMATRIJA-739 v2.0"
 N_BROJEVA = 39
 IZBOR = 7
 VREME_IZVLACENJA = datetime.time(20, 0)
@@ -81,15 +95,46 @@ MODELI = {
     "GEM-GREG": "GEM-GREG — gregorijanski kalendar",
     "GEM-HEB": "GEM-HEB — hebrejski kalendar i gematrija",
     "GEM-OBA": "GEM-OBA — oba kalendara",
+    "GEM-SIDURI": "GEM-SIDURI — redni brojevi slova",
+    "GEM-ATBASH": "GEM-ATBASH — obrnuti alfabet",
+    "GEM-HEB2": "GEM-HEB2 — hebrejski bez duplikata",
 }
+# Verzija pravila u kojoj je model uveden; ulazi u seme izjednačenja, pa se tiketi
+# modela iz v1.0 ne menjaju uvođenjem v2.0.
+VERZIJA_MODELA = {m: ("GEMATRIJA-739 v1.0" if m in ("GEM-GREG", "GEM-HEB", "GEM-OBA") else VERZIJA) for m in MODELI}
+
 VREDNOSTI_GREG = ("g_dan", "g_mesec", "g_zbir", "g_dan_u_godini")
 VREDNOSTI_HEB = ("h_dan", "h_mesec", "h_standardna", "h_mala", "h_prosirena")
-GRUPE = {
-    "GEM-GREG": VREDNOSTI_GREG,
-    "GEM-HEB": VREDNOSTI_HEB,
-    "GEM-OBA": VREDNOSTI_GREG + VREDNOSTI_HEB,
-}
 TRANSFORMACIJE = ("mod39", "koren", "sefira")
+
+# v2.0: redosled prioriteta hebrejskih vrednosti (Goranov redosled: standardna,
+# redna, kalendar, proširena, Atbash; mala na kraju jer je najbliža digitalnom korenu).
+VREDNOSTI_HEB2 = ("h_dan", "h_mesec", "h_standardna", "h_siduri", "h_prosirena", "h_atbash", "h_mala")
+# Pravilo za duplikate (zaključano pre testa): karakteristika = (vrednost, transformacija),
+# njen indikator 0/1 za sve brojeve 1–39 na svim utorcima i petkovima REFERENTNOG perioda
+# (samo kalendar, bez izvučenih brojeva). Dve karakteristike su duplikat ako je
+# |Pearsonov r| ≥ PRAG_DUPLIKATA; zadržava se ona koja je ranije u VREDNOSTI_HEB2 ×
+# TRANSFORMACIJE. Rezultat analize je zapisan ovde i test proverava da ga analiza
+# ponovo daje (korelacije() se prikazuje i na strani).
+REFERENTNI_PERIOD = (datetime.date(2000, 1, 1), datetime.date(2039, 12, 31))
+PRAG_DUPLIKATA = 0.95
+DUPLIKATI_HEB2 = (
+    (("h_siduri", "koren"), ("h_standardna", "koren")),     # redni broj ≡ vrednost slova (mod 9)
+    (("h_prosirena", "sefira"), ("h_standardna", "sefira")),  # završna slova dodaju 480, 560, 650 … (≡ 0 mod 10)
+    (("h_mala", "koren"), ("h_standardna", "koren")),       # 10ᵏ ≡ 1 (mod 9)
+)
+KARAKTERISTIKE_HEB2 = tuple((k, t) for k in VREDNOSTI_HEB2 for t in TRANSFORMACIJE
+                            if (k, t) not in {d for d, _z in DUPLIKATI_HEB2})
+
+GRUPE = {
+    "GEM-GREG": tuple((k, t) for k in VREDNOSTI_GREG for t in TRANSFORMACIJE),
+    "GEM-HEB": tuple((k, t) for k in VREDNOSTI_HEB for t in TRANSFORMACIJE),
+    "GEM-OBA": tuple((k, t) for k in VREDNOSTI_GREG + VREDNOSTI_HEB for t in TRANSFORMACIJE),
+    "GEM-SIDURI": tuple(("h_siduri", t) for t in TRANSFORMACIJE),
+    "GEM-ATBASH": tuple(("h_atbash", t) for t in TRANSFORMACIJE),
+    "GEM-HEB2": KARAKTERISTIKE_HEB2,
+}
+SVE_VREDNOSTI = VREDNOSTI_GREG + VREDNOSTI_HEB2
 
 # ---------------------------------------------------------------------------
 # Gematrija
@@ -113,6 +158,12 @@ def _bez_nula(v):
 
 MALA = {c: _bez_nula(v) for c, v in STANDARDNA.items()}
 
+# v2.0 — Mispar Siduri i Atbash (osnovna slova po redu; završni oblik = osnovno slovo)
+ALEF_BET = "אבגדהוזחטיכלמנסעפצקרשת"
+OSNOVNO = {"ך": "כ", "ם": "מ", "ן": "נ", "ף": "פ", "ץ": "צ"}
+SIDURI = {c: ALEF_BET.index(OSNOVNO.get(c, c)) + 1 for c in STANDARDNA}
+ATBASH = {c: ALEF_BET[len(ALEF_BET) - 1 - ALEF_BET.index(OSNOVNO.get(c, c))] for c in STANDARDNA}
+
 
 def slova(tekst):
     """Samo hebrejska slova (א–ת), bez geresh/gershayim, razmaka i interpunkcije."""
@@ -129,6 +180,21 @@ def mala(tekst):
 
 def prosirena(tekst):
     return sum(PROSIRENA[c] for c in slova(tekst))
+
+
+def siduri(tekst):
+    """Mispar Siduri: redni broj slova u alfabetu (א=1 … ת=22)."""
+    return sum(SIDURI[c] for c in slova(tekst))
+
+
+def atbash_zapis(tekst):
+    """Atbash: א↔ת, ב↔ש, ג↔ר … (završni oblik se prvo svodi na osnovno slovo)."""
+    return "".join(ATBASH[c] for c in slova(tekst))
+
+
+def atbash(tekst):
+    """Standardna gematrija Atbash zapisa."""
+    return standardna(atbash_zapis(tekst))
 
 
 def zbir_cifara(n):
@@ -186,6 +252,7 @@ def karakteristike_datuma(d):
         "g_dan_u_godini": d.timetuple().tm_yday,
         "h_dan": h.day, "h_mesec": h.month,
         "h_standardna": standardna(zapis), "h_mala": mala(zapis), "h_prosirena": prosirena(zapis),
+        "h_siduri": siduri(zapis), "h_atbash": atbash(zapis), "atbash_zapis": atbash_zapis(zapis),
     }
 
 
@@ -204,12 +271,12 @@ def indikatori_vrednosti(v):
 
 def skorovi(f):
     """Skor svakog modela za n = 1..39: broj ispunjenih indikatora."""
-    ind = {k: indikatori_vrednosti(f[k]) for k in VREDNOSTI_GREG + VREDNOSTI_HEB}
-    return {m: sum(ind[k][t] for k in g for t in TRANSFORMACIJE) for m, g in GRUPE.items()}
+    ind = {k: indikatori_vrednosti(f[k]) for k in SVE_VREDNOSTI}
+    return {m: sum(ind[k][t] for k, t in g) for m, g in GRUPE.items()}
 
 
 def sum_izjednacenja(datum, model):
-    kljuc = f"{VERZIJA}|{model}|{datum}"
+    kljuc = f"{VERZIJA_MODELA[model]}|{model}|{datum}"
     return np.random.default_rng(int(hashlib.sha256(kljuc.encode()).hexdigest()[:16], 16)).random(N_BROJEVA)
 
 
@@ -289,6 +356,51 @@ def udeo_posle_zalaska(istorija):
 
 
 # ---------------------------------------------------------------------------
+# Analiza korelacija karakteristika (v2.0)
+# ---------------------------------------------------------------------------
+
+def referentni_datumi():
+    od, do = REFERENTNI_PERIOD
+    d, out = od, []
+    while d <= do:
+        if d.weekday() in (1, 4):
+            out.append(d)
+        d += datetime.timedelta(days=1)
+    return out
+
+
+@functools.lru_cache(maxsize=1)
+def korelacije():
+    """Pearsonov r između indikatora svih (vrednost, transformacija) na referentnim
+    utorcima i petkovima. Vraća duplikate prema pravilu i sve parove sa |r| ≥ 0,3."""
+    F = [karakteristike_datuma(d) for d in referentni_datumi()]
+    imena = [(k, t) for k in SVE_VREDNOSTI for t in TRANSFORMACIJE]
+    X = {k: np.array([[*indikatori_vrednosti(f[k]).values()] for f in F]) for k in SVE_VREDNOSTI}
+    A = np.array([X[k][:, TRANSFORMACIJE.index(t), :].ravel() for k, t in imena])
+    C = np.corrcoef(A)
+    parovi = []
+    for i in range(len(imena)):
+        for j in range(i + 1, len(imena)):
+            if abs(C[i, j]) >= 0.3:
+                parovi.append({"a": "/".join(imena[i]), "b": "/".join(imena[j]), "r": round(float(C[i, j]), 3)})
+    heb2 = [(k, t) for k in VREDNOSTI_HEB2 for t in TRANSFORMACIJE]
+    duplikati, zadrzano = [], []
+    for kt in heb2:
+        i = imena.index(kt)
+        z = next((x for x in zadrzano if abs(C[i, imena.index(x)]) >= PRAG_DUPLIKATA), None)
+        if z is None:
+            zadrzano.append(kt)
+        else:
+            duplikati.append((kt, z))
+    return {
+        "kola": len(F), "od": REFERENTNI_PERIOD[0].isoformat(), "do": REFERENTNI_PERIOD[1].isoformat(),
+        "prag": PRAG_DUPLIKATA, "parovi": sorted(parovi, key=lambda p: -abs(p["r"])),
+        "duplikati": [{"izbaceno": "/".join(a), "isto_kao": "/".join(b)} for a, b in duplikati],
+        "_duplikati": tuple(duplikati), "zadrzano": len(zadrzano),
+    }
+
+
+# ---------------------------------------------------------------------------
 # Predlog za jedno buduće kolo
 # ---------------------------------------------------------------------------
 
@@ -296,6 +408,7 @@ NAZIVI_VREDNOSTI = {
     "g_dan": "dan", "g_mesec": "mesec", "g_zbir": "zbir cifara datuma", "g_dan_u_godini": "dan u godini",
     "h_dan": "hebrejski dan", "h_mesec": "hebrejski mesec", "h_standardna": "standardna gematrija",
     "h_mala": "mala gematrija", "h_prosirena": "proširena gematrija",
+    "h_siduri": "redna gematrija (Siduri)", "h_atbash": "Atbash zapis, standardna",
 }
 
 
@@ -307,7 +420,7 @@ def predlog(d):
         "datum": f,
         "vrednosti": [{"kljuc": k, "naziv": NAZIVI_VREDNOSTI[k], "kalendar": "gregorijanski" if k.startswith("g_") else "hebrejski",
                        "v": int(f[k]), "mod39": mod39(f[k]), "koren": koren(f[k]), "sefira": sefira(f[k])}
-                      for k in VREDNOSTI_GREG + VREDNOSTI_HEB],
+                      for k in SVE_VREDNOSTI],
         "izbori": {m: [int(BROJEVI[i]) for i in t[m]] for m in MODELI},
         "tabela": [{"broj": int(n), "koren": int(_KOREN[i]), "sefira": int(_SEFIRA[i]),
                     **{m: int(sk[m][i]) for m in MODELI}} for i, n in enumerate(BROJEVI)],
