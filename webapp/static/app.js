@@ -358,6 +358,7 @@ function app() {
     labModeli() { return ['A', 'B', 'C', 'D', 'K']; },
     labNumModeli() { const d = this.lab.podaci; return d && d.num ? Object.keys(d.num.modeli) : []; },
     labGemModeli() { const d = this.lab.podaci; return d && d.gem ? Object.keys(d.gem.modeli) : []; },
+    labMetaModeli() { const d = this.lab.podaci; return d && d.meta ? Object.keys(d.meta.modeli) : []; },
     labNumKratko(m) { return m.replace('NUM-', ''); },
     labBoja(m) { return { A: BOJE.hladan, B: '#c77dff', C: BOJE.svez, D: BOJE.vruc, K: BOJE.neutralan }[m]; },
     // Izbor kola iz rasporeda: datum dolazi iz rasporeda (server), ne iz polja.
@@ -468,6 +469,19 @@ function app() {
           { name: 'očekivano slučajno', type: 'line', data: d.pmf.map(p => +(100 * p).toFixed(2)), symbolSize: 7,
             lineStyle: { color: '#e6edf3', width: 1.5 }, itemStyle: { color: '#e6edf3' } }],
       });
+      // META-T: težina najjačeg modela kroz vreme.
+      if (d.meta && document.getElementById('lab-meta')) {
+        crtaj('lab-meta', {
+          ...bazaOpcija(), tooltip: { ...tt, valueFormatter: v => v == null ? '—' : this.grBroj(v, 2) },
+          grid: { left: 52, right: 16, top: 16, bottom: 40 },
+          xAxis: { type: 'category', data: d.kola_test, name: 'kolo', nameLocation: 'middle', nameGap: 26 },
+          yAxis: { type: 'value', min: 0, max: 1, name: 'najveća težina', nameLocation: 'middle', nameGap: 36, splitLine: { lineStyle: { color: BOJE.mreza } } },
+          series: [{ name: 'Najveća težina META-T', type: 'line', data: d.meta.kolebanje.najveca, symbol: 'none',
+            lineStyle: { color: '#7fd1b9', width: 1.2 }, itemStyle: { color: '#7fd1b9' },
+            markLine: { silent: true, symbol: 'none', label: { color: BOJE.tekst, formatter: 'sve jednako', position: 'insideEndTop' },
+              data: [{ yAxis: +(1 / d.meta.bazni.length).toFixed(4), lineStyle: { color: BOJE.tekst, type: 'dotted' } }] } }],
+        });
+      }
       // Entropija u kliznom prozoru, sa pojasom 5–95 % iz simuliranih ispravnih istorija.
       const E = this.labEntropija();
       if (E) {
@@ -546,6 +560,25 @@ function app() {
         + 'Ispravan bubanj ne može da „izbegava" tiket napravljen pre izvlačenja, pa je to najverovatnije slučajnost među mnogo testiranih modela; '
         + 'biranje „suprotnih" brojeva bi bilo štelovanje posle gledanja u rezultat.';
       return t;
+    },
+    labMetaKolebanje() {
+      const d = this.lab.podaci; if (!d || !d.ok || !d.meta) return '';
+      const k = d.meta.kolebanje, n = d.rezultati['META-T'].kola;
+      return `META-T je promenio vodeći model ${k.promena_lidera.toLocaleString('sr-RS')} puta u ${n.toLocaleString('sr-RS')} kola. `
+        + 'Najčešće je vodio: ' + k.lideri.map(l => `${l.model} (${this.grBroj(100 * l.udeo, 0)} % kola)`).join(', ') + '. '
+        + `U proseku je težina bila raspoređena kao na ${this.grBroj(k.efektivno, 1)} od ${d.meta.bazni.length} modela. `
+        + 'Grafikon: težina najjačeg modela u svakom kolu (1 = sve na jednom modelu).';
+    },
+    labZakljucakMeta() {
+      const d = this.lab.podaci; if (!d || !d.ok || !d.meta) return '';
+      const R = d.rezultati, M = this.labMetaModeli();
+      const iznad = M.filter(m => R[m].znacajno);
+      if (iznad.length) return `${iznad.join(', ')}: više pogodaka nego što slučajnost dopušta i posle Holmove korekcije. `
+        + 'Pre nego što poveruješ, proveri da li se višak drži u sve četiri četvrtine i na novim kolima, bez menjanja pravila.';
+      return `Ni meta-model ne pogađa više od slučajnog izbora (META-T ${this.grBroj(R['META-T'].prosek, 3)}, META-K ${this.grBroj(R['META-K'].prosek, 3)}, `
+        + `slučajno ${this.grBroj(d.ocekivano, 3)} po kolu). Greška prethodnog kola ne govori ništa o sledećem, pa korekcija juri šum: težine stalno prelaze `
+        + 's modela na model, a nijedan ne zadrži prednost. Ovo je najjači test koji Laboratorija ima: kad ni učenje na greškama svih modela '
+        + 'ne nađe pravilnost, nijedan od tih modela ne nosi informaciju o sledećem izvlačenju.';
     },
     labNumPravila(r) {
       const ime = { date_root: 'koren datuma', draw_cycle: 'ciklus kola', day_cycle: 'ciklus dana', month_root: 'koren meseca',

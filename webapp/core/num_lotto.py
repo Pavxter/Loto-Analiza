@@ -345,20 +345,22 @@ def _matrica(istorija):
     return D
 
 
-def pogoci(D, prip, start):
-    """Pogoci svakog režima za kola start..n−1; za kolo i koristi se samo D[:i]."""
+def izbori(D, prip, start):
+    """Tiket (indeksi 0..38) svakog režima za kola start..n−1; za kolo i koristi se samo D[:i]."""
     n = len(D)
     t = np.arange(start, n)
     if not len(t):
-        return {m: np.zeros(0, dtype=int) for m in REZIMI}
+        return {m: np.zeros((0, IZBOR), dtype=int) for m in REZIMI}
     N, C = brojanja_walk_forward(prip["V"], D)
     s_hist, _p = stope(N[t], C[t], prip["V"][t])
     sk = {"NUM-HISTORY": s_hist, "NUM-ENSEMBLE": ensemble(prip["pravila"]["NUM-RULE"][t], s_hist)}
-    out = {}
-    for m in REZIMI:
-        izb = prip["izbori"][m][t] if m in GRUPE else izaberi(sk[m], prip["sum"][m][t])
-        out[m] = D[t[:, None], izb].sum(axis=1).astype(int)
-    return out
+    return {m: prip["izbori"][m][t] if m in GRUPE else izaberi(sk[m], prip["sum"][m][t]) for m in REZIMI}
+
+
+def pogoci(D, prip, start):
+    """Pogoci svakog režima za kola start..n−1; za kolo i koristi se samo D[:i]."""
+    t = np.arange(start, len(D))
+    return {m: D[t[:, None], izb].sum(axis=1).astype(int) for m, izb in izbori(D, prip, start).items()}
 
 
 def walk_forward(istorija, start):

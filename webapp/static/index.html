@@ -999,7 +999,7 @@
                   </tbody>
                 </table>
                 <p class="hint" style="margin:8px 0 0">p = verovatnoća da slučajan izbor kroz isti broj kola skupi bar ovoliko pogodaka
-                  (tačna raspodela, jednostrano). Holm koriguje za svih <span x-text="lab.podaci.testirani.length"></span> testiranih modela (A–D, NUM-LOTTO režimi i GEM modeli); značajno je ispod
+                  (tačna raspodela, jednostrano). Holm koriguje za svih <span x-text="lab.podaci.testirani.length"></span> testiranih modela (A–D, NUM-LOTTO režimi, GEM i META modeli); značajno je ispod
                   <span x-text="grBroj(lab.podaci.alfa, 2)"></span>.</p>
                 <h3 style="margin-top:14px">Stabilnost kroz vreme</h3>
                 <table class="tbl" style="margin-top:6px">
@@ -1119,6 +1119,40 @@
                     a završna slova u proširenoj dodaju višestruke desetice, pa sefirotski ciklus ostaje isti. Digitalni koren je isto što i mod 9, pa se mod 9 posebno ne računa.</p>
                 </div>
               </template>
+            </div>
+
+            <div class="card" style="margin-top:16px" x-show="lab.podaci.meta">
+              <h3>META 7/39 — učenje na greškama <span class="muted" style="font-weight:400; font-size:12px" x-text="'— pravila ' + lab.podaci.meta.verzija"></span></h3>
+              <p class="hint" style="margin:6px 0 8px">Posle svakog kola meri se koliko je izvučena kombinacija odstupila od onoga što su predvideli svi
+                <span x-text="lab.podaci.meta.bazni.length"></span> modela iznad (A–D, NUM-LOTTO, GEMATRIJA), i ta greška se koristi za sledeći tiket.
+                META-T daje veću težinu modelima koji su u poslednjih <span x-text="lab.podaci.meta.prozor"></span> kola pogodili više od očekivanog
+                (svaki pogodak viška množi težinu sa e<sup x-text="grBroj(lab.podaci.meta.eta, 2)"></sup>), pa sabira njihove glasove.
+                META-K sabira glasove svih modela kao predviđenu verovatnoću za svaki broj i ispravlja je prosečnom greškom tog broja u poslednjih
+                <span x-text="lab.podaci.meta.prozor"></span> kola: broj koji modeli stalno precenjuju dobija manju ocenu. Pravila su zaključana pre pokretanja na pravoj bazi.</p>
+              <div style="overflow:auto">
+              <table class="tbl">
+                <thead><tr><th>Model</th><th>Po kolu</th><th>95 % interval</th><th>Razlika</th><th>p</th><th>p (Holm)</th>
+                  <template x-for="(p, i) in lab.podaci.periodi" :key="i"><th x-text="p ? p.od + '–' + p.do : '—'"></th></template></tr></thead>
+                <tbody>
+                  <template x-for="m in labMetaModeli()" :key="m">
+                    <tr><td x-text="lab.podaci.meta.modeli[m]"></td>
+                      <td x-text="grBroj(labR(m).prosek, 3)"></td>
+                      <td x-text="grBroj(labR(m).interval[0], 3) + ' – ' + grBroj(labR(m).interval[1], 3)"></td>
+                      <td x-text="(labR(m).razlika > 0 ? '+' : '') + grBroj(labR(m).razlika, 3)"></td>
+                      <td x-text="labP(labR(m).p)"></td>
+                      <td><span :class="labR(m).znacajno ? 'tag warn' : ''" x-text="labP(labR(m).p_holm)"></span></td>
+                      <template x-for="(v, i) in labR(m).periodi" :key="i"><td x-text="grBroj(v, 3)"></td></template></tr>
+                  </template>
+                  <tr><td class="muted">Slučajna kontrola</td><td x-text="grBroj(labR('K').prosek, 3)"></td><td>—</td>
+                    <td x-text="(labR('K').razlika > 0 ? '+' : '') + grBroj(labR('K').razlika, 3)"></td><td x-text="labP(labR('K').p)"></td><td>kontrola</td>
+                    <template x-for="(v, i) in labR('K').periodi" :key="i"><td x-text="grBroj(v, 3)"></td></template></tr>
+                </tbody>
+              </table>
+              </div>
+              <h3 style="margin-top:14px">Koliko su težine skakale</h3>
+              <p class="hint" style="margin:4px 0 8px" x-text="labMetaKolebanje()"></p>
+              <div id="lab-meta" class="chart" style="height:220px"></div>
+              <p style="margin:8px 0 0" x-text="labZakljucakMeta()"></p>
             </div>
 
             <div class="grid g-2" style="margin-top:16px">
@@ -1290,6 +1324,21 @@
                         </template>
                       </tbody>
                     </table>
+                  </div>
+                </div>
+              </template>
+              <template x-if="lab.podaci.predlog.meta">
+                <div style="margin-top:16px">
+                  <h3 style="margin:0 0 4px">META tiketi</h3>
+                  <p class="hint" style="margin:0 0 10px" x-text="'Iz grešaka u poslednjih ' + lab.podaci.predlog.meta.kola_u_prozoru + ' kola. Najveće težine META-T sada: '
+                     + lab.podaci.predlog.meta.tezine.slice(0, 4).map(t => t.model + ' ' + grBroj(100 * t.tezina, 0) + ' %').join(', ') + '.'"></p>
+                  <div class="grid g-4">
+                    <template x-for="m in labMetaModeli()" :key="m">
+                      <div><div class="label muted" style="font-size:12px; margin-bottom:6px" x-text="lab.podaci.meta.modeli[m]"></div>
+                        <div class="balls"><template x-for="b in lab.podaci.predlog.izbori[m]" :key="b">
+                          <div class="ball sm neutralan" style="border-color:#7fd1b9" x-text="b"></div></template></div>
+                        <button class="btn ghost sm" style="margin-top:6px" @click="labOdigraj([m])">+ Moji tiketi</button></div>
+                    </template>
                   </div>
                 </div>
               </template>
