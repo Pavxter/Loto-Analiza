@@ -1,4 +1,4 @@
-"""Testovi GEMATRIJA 7/39 v1.0 (webapp/core/gematrija.py).
+"""Testovi GEMATRIJA 7/39 v2.0 (webapp/core/gematrija.py).
 
 Pokriveno:
   - vrednosti slova: standardna, mala i proširena gematrija; primer iz dokumenta
@@ -11,7 +11,9 @@ Pokriveno:
   - na slučajnim kolima nijedan GEM model nije značajan (ni permutacija),
   - pozitivna kontrola: kad je izvlačenje vezano za hebrejski datum, GEM-HEB i
     permutacioni test to nalaze, a GEM-GREG ne,
-  - GEM modeli ulaze u Holmovu korekciju Laboratorije i u predlog.
+  - GEM modeli ulaze u Holmovu korekciju Laboratorije i u predlog,
+  - v2.0: redna gematrija (Siduri) i Atbash, analiza korelacija daje tačno
+    zaključane duplikate, a tiketi modela iz v1.0 se nisu promenili.
 
 Pokretanje:  python -X utf8 -m webapp.tests.test_gematrija
 """
@@ -127,11 +129,39 @@ def test_pozitivna_kontrola():
     print("test_pozitivna_kontrola: OK")
 
 
+def test_v2_siduri_atbash():
+    assert G.siduri("אבגדהוזחטיכלמנסעפצקרשת") == sum(range(1, 23))
+    assert G.siduri("ן") == G.siduri("נ") == 14 and G.siduri("ת") == 22
+    assert G.atbash_zapis("אבג") == "תשר" and G.atbash_zapis("ן") == "ט" and G.atbash_zapis("ט") == "נ"
+    assert G.atbash("אב") == 400 + 300
+    for c in "אבגדהוזחטיכלמנסעפצקרשת":
+        assert G.atbash_zapis(G.atbash_zapis(c)) == c
+        assert G.koren(G.siduri(c)) == G.koren(G.standardna(c))       # zato je koren redne duplikat
+    f = G.karakteristike_datuma(D(2026, 12, 15))
+    assert f["h_siduri"] == G.siduri("ו׳ טבת תשפ״ז") and f["h_atbash"] == G.atbash("ו׳ טבת תשפ״ז")
+    print("test_v2_siduri_atbash: OK")
+
+
+def test_v2_korelacije_i_v1_nepromenjen():
+    k = G.korelacije()
+    assert k["_duplikati"] == G.DUPLIKATI_HEB2 and k["zadrzano"] == len(G.KARAKTERISTIKE_HEB2) == 18
+    json.dumps({a: b for a, b in k.items() if not a.startswith("_")}, allow_nan=False)
+    # Tiketi v1.0 (zabeleženi pre uvođenja v2.0) ostaju isti.
+    izb = G.predlog(D(2026, 12, 18))["izbori"]
+    assert izb["GEM-GREG"] == [1, 2, 12, 18, 22, 28, 32]
+    assert izb["GEM-HEB"] == [1, 9, 10, 19, 27, 28, 37]
+    assert izb["GEM-OBA"] == [1, 10, 12, 19, 22, 28, 37]
+    assert set(G.GRUPE["GEM-HEB2"]).isdisjoint({d for d, _z in G.DUPLIKATI_HEB2})
+    print("test_v2_korelacije_i_v1_nepromenjen: OK")
+
+
 def main():
     test_vrednosti_slova()
     test_kalendar_i_zalazak()
     test_tiket()
     test_walk_forward_jednak_predlogu()
+    test_v2_siduri_atbash()
+    test_v2_korelacije_i_v1_nepromenjen()
     test_slucajna_kola()
     test_pozitivna_kontrola()
     print("\nSVI TESTOVI GEMATRIJE: OK")

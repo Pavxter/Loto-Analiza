@@ -30,8 +30,9 @@ rezultatu; svako „štelovanje dok ne proradi" bi obesmislilo test):
           ciklusi 1–9, glavni brojevi, istorijska kalibracija, ensemble), vidi
           webapp/core/num_lotto.py. Uz tačnu p dobijaju i permutacioni test i
           bootstrap interval.
-  GEM-* — GEMATRIJA 7/39 v1.0: gregorijanski kalendar, hebrejski kalendar sa
-          gematrijom zapisa datuma, i oba zajedno (webapp/core/gematrija.py).
+  GEM-* — GEMATRIJA 7/39 v2.0: gregorijanski kalendar, hebrejski kalendar sa
+          gematrijom zapisa datuma, oba zajedno, redna gematrija, Atbash i hebrejski
+          bez duplikata (webapp/core/gematrija.py).
           Isti dodatni testovi kao NUM-LOTTO.
 
 Pored modela, dve grupe testova bez ikakvih parametara (ne uče ništa, pa nema
@@ -55,7 +56,7 @@ pogodaka u svakom kolu hipergeometrijski (39 brojeva, 7 izvučeno, 7 izabrano),
 μ = 49/39 ≈ 1,256, nezavisno od toga KAKO je izbor napravljen. Zbir pogodaka
 kroz n kola ima tačnu raspodelu (n-struka konvolucija), iz nje jednostrana
 p-vrednost „bar ovoliko pogodaka". Svaki testirani model (A–D, osam NUM-LOTTO
-režima i tri GEM modela) je jedan test, pa se p koriguje Holmovom metodom preko svih. Kontrola K se testira isto, kao provera da test ne „vidi"
+režima i šest GEM modela) je jedan test, pa se p koriguje Holmovom metodom preko svih. Kontrola K se testira isto, kao provera da test ne „vidi"
 efekat tamo gde ga sigurno nema.
 """
 
@@ -93,7 +94,7 @@ MODELI = {
 # NUM-LOTTO 7/39 v0.1 (webapp/core/num_lotto.py): osam numeroloških režima.
 NUM_MODELI = dict(num_lotto.REZIMI)
 # Svi testirani modeli ulaze u istu korekciju za višestruko testiranje.
-# GEMATRIJA 7/39 v1.0 (webapp/core/gematrija.py): tri kalendarska modela.
+# GEMATRIJA 7/39 v2.0 (webapp/core/gematrija.py): šest kalendarskih modela.
 GEM_MODELI = dict(gematrija.MODELI)
 TESTIRANI = ("A", "B", "C", "D", *NUM_MODELI, *GEM_MODELI)
 
@@ -565,6 +566,7 @@ def analiza(istorija, kolo_sledeceg=None, datum_sledeceg=None, raspored=None):
             "vreme_izvlacenja": gematrija.VREME_IZVLACENJA.strftime("%H:%M"),
             "udeo_posle_zalaska": gematrija.udeo_posle_zalaska(istorija),
             "permutacija": gematrija.PERMUTACIJA,
+            "korelacije": {k: v for k, v in gematrija.korelacije().items() if not k.startswith("_")},
             "broj_znacajnih": sum(1 for m in GEM_MODELI if rez[m]["znacajno"]),
             "broj_perm_znacajnih": sum(1 for m in GEM_MODELI if rez[m]["p_perm"] <= ALFA),
         },

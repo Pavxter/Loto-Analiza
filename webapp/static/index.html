@@ -1064,8 +1064,10 @@
 
             <div class="card" style="margin-top:16px" x-show="lab.podaci.gem">
               <h3>GEMATRIJA 7/39 <span class="muted" style="font-weight:400; font-size:12px" x-text="'— pravila ' + lab.podaci.gem.verzija"></span></h3>
-              <p class="hint" style="margin:6px 0 8px">Tri kalendarska modela pod istim walk-forward uslovima. GEM-GREG koristi dan, mesec, zbir cifara datuma i dan u godini;
+              <p class="hint" style="margin:6px 0 8px">Šest kalendarskih modela pod istim walk-forward uslovima. GEM-GREG koristi dan, mesec, zbir cifara datuma i dan u godini;
                 GEM-HEB koristi hebrejski datum kola (dan, mesec i standardnu, malu i proširenu gematriju zapisa datuma slovima); GEM-OBA oba kalendara.
+                Od v2.0: GEM-SIDURI boduje redni broj slova (<bdi>א</bdi>=1 … <bdi>ת</bdi>=22), GEM-ATBASH standardnu vrednost zapisa posle zamene slova obrnutim alfabetom
+                (<bdi>א</bdi>↔<bdi>ת</bdi>, <bdi>ב</bdi>↔<bdi>ש</bdi> …), a GEM-HEB2 sve hebrejske vrednosti bez duplikata (vidi analizu korelacija ispod).
                 Svaka vrednost se prevodi u brojeve 1–39 na tri načina: mod 39, isti digitalni koren i isti sefirotski ciklus 1–10.
                 Hebrejski dan počinje zalaskom sunca: izvlačenje u <span x-text="lab.podaci.gem.vreme_izvlacenja"></span> je posle zalaska u
                 <span x-text="grBroj(lab.podaci.gem.udeo_posle_zalaska * 100, 0) + ' %'"></span> kola, i tada važi hebrejski datum sledećeg dana.
@@ -1097,6 +1099,26 @@
               <p class="hint" style="margin:8px 0 0">p je jednostrana (bar ovoliko pogodaka), Holm preko svih <span x-text="lab.podaci.testirani.length"></span> testiranih modela.
                 Permutacija: <span x-text="lab.podaci.gem.permutacija"></span> nasumičnih preraspodela izvučenih kombinacija po kolima, datumi ostaju na mestu.</p>
               <p style="margin:8px 0 0" x-text="labZakljucakGem()"></p>
+              <template x-if="lab.podaci.gem.korelacije">
+                <div style="margin-top:14px">
+                  <h3 style="margin:0 0 4px">Analiza korelacija karakteristika</h3>
+                  <p class="hint" style="margin:0 0 8px" x-text="'Karakteristika je par (vrednost, transformacija). Indikatori se porede na '
+                     + lab.podaci.gem.korelacije.kola.toLocaleString('sr-RS') + ' utoraka i petaka (' + lab.podaci.gem.korelacije.od + ' – ' + lab.podaci.gem.korelacije.do
+                     + '), samo iz kalendara. Par sa |r| ≥ ' + grBroj(lab.podaci.gem.korelacije.prag, 2) + ' je ista informacija dva puta, pa GEM-HEB2 zadržava samo prvu ('
+                     + lab.podaci.gem.korelacije.zadrzano + ' karakteristika ostaje).'"></p>
+                  <div style="overflow:auto"><table class="tbl">
+                    <thead><tr><th>Karakteristika</th><th>Povezana sa</th><th>r</th><th>GEM-HEB2</th></tr></thead>
+                    <tbody>
+                      <template x-for="(p, i) in lab.podaci.gem.korelacije.parovi.slice(0, 10)" :key="i">
+                        <tr><td x-text="p.b"></td><td x-text="p.a"></td><td x-text="grBroj(p.r, 3)"></td>
+                          <td x-text="lab.podaci.gem.korelacije.duplikati.some(d => d.izbaceno === p.b && d.isto_kao === p.a) ? 'izbačeno kao duplikat' : '—'"></td></tr>
+                      </template>
+                    </tbody>
+                  </table></div>
+                  <p class="hint" style="margin:6px 0 0">Koren redne i male vrednosti je uvek jednak korenu standardne (10, 100 … daju ostatak 1 pri deljenju sa 9),
+                    a završna slova u proširenoj dodaju višestruke desetice, pa sefirotski ciklus ostaje isti. Digitalni koren je isto što i mod 9, pa se mod 9 posebno ne računa.</p>
+                </div>
+              </template>
             </div>
 
             <div class="grid g-2" style="margin-top:16px">
@@ -1246,7 +1268,8 @@
                      x-text="'Datum ' + lab.podaci.predlog.gem.datum.datum + ', zalazak u Beogradu ' + lab.podaci.predlog.gem.datum.zalazak
                        + (lab.podaci.predlog.gem.datum.posle_zalaska ? ', izvlačenje je posle zalaska' : ', izvlačenje je pre zalaska')
                        + ': hebrejski datum ' + lab.podaci.predlog.gem.datum.hebrejski + ', zapis koji se boduje: '"></p>
-                  <p style="margin:-6px 0 10px; font-size:18px"><bdi dir="rtl" x-text="lab.podaci.predlog.gem.datum.zapis"></bdi></p>
+                  <p style="margin:-6px 0 10px; font-size:18px"><bdi dir="rtl" x-text="lab.podaci.predlog.gem.datum.zapis"></bdi>
+                    <span class="hint" style="font-size:12px; margin:0 6px">Atbash:</span><bdi dir="rtl" x-text="lab.podaci.predlog.gem.datum.atbash_zapis"></bdi></p>
                   <div class="grid g-4">
                     <template x-for="m in labGemModeli()" :key="m">
                       <div><div class="label muted" style="font-size:12px; margin-bottom:6px" x-text="lab.podaci.gem.modeli[m]"></div>
@@ -1356,9 +1379,10 @@
                   se ne svode dalje (29 → 11). NUM-RULE daje 100/7 poena za svako od sedam pravila koje broj ispuni. NUM-HISTORY je stopa
                   (pojavljivanja + 20·7/39) / (kola + 20) u ranijim kolima iste kategorije, prosek po porodicama. Skor nije verovatnoća dobitka.
                   Pošto se Loto izvlači samo utorkom i petkom, koren naziva dana ima samo dve vrednosti, pa taj deo malo razlikuje kola.</p>
-                <p><strong>Gematrija.</strong> Hebrejskim slovima se dodeljuju vrednosti (א=1 … ת=400). Boduje se hebrejski datum kola zapisan slovima
+                <p><strong>Gematrija.</strong> Hebrejskim slovima se dodeljuju vrednosti (<bdi>א</bdi>=1 … <bdi>ת</bdi>=400). Boduje se hebrejski datum kola zapisan slovima
                   bez hiljada (npr. ז׳ טבת תשפ״ז = 7. tevet 5787), koji daje biblioteka pyluach. Standardna gematrija sabira vrednosti slova,
-                  mala svako slovo svodi bez nula (ר=200 → 2), a proširena završnim slovima daje 500–900 (razlikuje se samo kod meseci ניסן, סיון, חשון).
+                  mala svako slovo svodi bez nula (<bdi>ר</bdi>=200 → 2), a proširena završnim slovima daje 500–900 (razlikuje se samo kod meseci ניסן, סיון, חשון).
+                  Redna gematrija (Siduri) daje slovima redne brojeve 1–22, a Atbash menja svako slovo njegovim parom s kraja alfabeta pre sabiranja.
                   Sefirotski ciklus je 1 + (V − 1) mod 10. Hebrejski dan počinje zalaskom sunca, pa se za izvlačenje posle zalaska uzima sledeći dan.</p>
                 <p><strong>Višestruko testiranje.</strong> Svaki model je još jedna prilika da se slučajno „nešto nađe". Holmova korekcija
                   podiže p-vrednosti tako da je ukupna verovatnoća lažnog nalaza i dalje najviše 5 %.</p>
