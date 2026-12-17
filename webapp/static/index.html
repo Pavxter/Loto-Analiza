@@ -999,7 +999,7 @@
                   </tbody>
                 </table>
                 <p class="hint" style="margin:8px 0 0">p = verovatnoća da slučajan izbor kroz isti broj kola skupi bar ovoliko pogodaka
-                  (tačna raspodela, jednostrano). Holm koriguje za svih <span x-text="lab.podaci.testirani.length"></span> testiranih modela (A–D i NUM-LOTTO režimi); značajno je ispod
+                  (tačna raspodela, jednostrano). Holm koriguje za svih <span x-text="lab.podaci.testirani.length"></span> testiranih modela (A–D, NUM-LOTTO režimi i GEM modeli); značajno je ispod
                   <span x-text="grBroj(lab.podaci.alfa, 2)"></span>.</p>
                 <h3 style="margin-top:14px">Stabilnost kroz vreme</h3>
                 <table class="tbl" style="margin-top:6px">
@@ -1060,6 +1060,43 @@
               <p class="hint" style="margin:8px 0 0" x-show="lab.podaci.num.provera.broj"
                  x-text="'Provera baze: ' + lab.podaci.num.provera.broj + ' kola ne zadovoljava pravila uvoza (npr. ' + lab.podaci.num.provera.primeri.slice(0, 3).map(p => p.kolo + ': ' + p.problem).join('; ') + ').'"></p>
               <p class="hint" style="margin:6px 0 0" x-text="'Ciklus kola se računa od prvog kola u bazi (' + lab.podaci.num.prvo_kolo + ' = 1), jer zvaničan stalni redni broj izvlačenja nije dostupan.'"></p>
+            </div>
+
+            <div class="card" style="margin-top:16px" x-show="lab.podaci.gem">
+              <h3>GEMATRIJA 7/39 <span class="muted" style="font-weight:400; font-size:12px" x-text="'— pravila ' + lab.podaci.gem.verzija"></span></h3>
+              <p class="hint" style="margin:6px 0 8px">Tri kalendarska modela pod istim walk-forward uslovima. GEM-GREG koristi dan, mesec, zbir cifara datuma i dan u godini;
+                GEM-HEB koristi hebrejski datum kola (dan, mesec i standardnu, malu i proširenu gematriju zapisa datuma slovima); GEM-OBA oba kalendara.
+                Svaka vrednost se prevodi u brojeve 1–39 na tri načina: mod 39, isti digitalni koren i isti sefirotski ciklus 1–10.
+                Hebrejski dan počinje zalaskom sunca: izvlačenje u <span x-text="lab.podaci.gem.vreme_izvlacenja"></span> je posle zalaska u
+                <span x-text="grBroj(lab.podaci.gem.udeo_posle_zalaska * 100, 0) + ' %'"></span> kola, i tada važi hebrejski datum sledećeg dana.
+                Statistička osnova je Model A, a slučajna kontrola K. Pravila su zaključana pre testa.</p>
+              <div style="overflow:auto">
+              <table class="tbl">
+                <thead><tr><th>Model</th><th>Po kolu</th><th>95 % interval</th><th>Razlika</th><th>p</th><th>p (Holm)</th><th>p permutacija</th>
+                  <template x-for="(p, i) in lab.podaci.periodi" :key="i"><th x-text="p ? p.od + '–' + p.do : '—'"></th></template></tr></thead>
+                <tbody>
+                  <template x-for="m in labGemModeli()" :key="m">
+                    <tr><td x-text="lab.podaci.gem.modeli[m]"></td>
+                      <td x-text="grBroj(labR(m).prosek, 3)"></td>
+                      <td x-text="grBroj(labR(m).interval[0], 3) + ' – ' + grBroj(labR(m).interval[1], 3)"></td>
+                      <td x-text="(labR(m).razlika > 0 ? '+' : '') + grBroj(labR(m).razlika, 3)"></td>
+                      <td x-text="labP(labR(m).p)"></td>
+                      <td><span :class="labR(m).znacajno ? 'tag warn' : ''" x-text="labP(labR(m).p_holm)"></span></td>
+                      <td><span :class="labR(m).p_perm <= lab.podaci.alfa ? 'tag warn' : ''" x-text="labP(labR(m).p_perm)"></span></td>
+                      <template x-for="(v, i) in labR(m).periodi" :key="i"><td x-text="grBroj(v, 3)"></td></template></tr>
+                  </template>
+                  <tr><td class="muted">Model A — statistička osnova</td><td x-text="grBroj(labR('A').prosek, 3)"></td><td>—</td>
+                    <td x-text="(labR('A').razlika > 0 ? '+' : '') + grBroj(labR('A').razlika, 3)"></td><td x-text="labP(labR('A').p)"></td><td x-text="labP(labR('A').p_holm)"></td><td>—</td>
+                    <template x-for="(v, i) in labR('A').periodi" :key="i"><td x-text="grBroj(v, 3)"></td></template></tr>
+                  <tr><td class="muted">Slučajna kontrola</td><td x-text="grBroj(labR('K').prosek, 3)"></td><td>—</td>
+                    <td x-text="(labR('K').razlika > 0 ? '+' : '') + grBroj(labR('K').razlika, 3)"></td><td x-text="labP(labR('K').p)"></td><td>kontrola</td><td>—</td>
+                    <template x-for="(v, i) in labR('K').periodi" :key="i"><td x-text="grBroj(v, 3)"></td></template></tr>
+                </tbody>
+              </table>
+              </div>
+              <p class="hint" style="margin:8px 0 0">p je jednostrana (bar ovoliko pogodaka), Holm preko svih <span x-text="lab.podaci.testirani.length"></span> testiranih modela.
+                Permutacija: <span x-text="lab.podaci.gem.permutacija"></span> nasumičnih preraspodela izvučenih kombinacija po kolima, datumi ostaju na mestu.</p>
+              <p style="margin:8px 0 0" x-text="labZakljucakGem()"></p>
             </div>
 
             <div class="grid g-2" style="margin-top:16px">
@@ -1202,6 +1239,37 @@
                   </div>
                 </div>
               </template>
+              <template x-if="lab.podaci.predlog.gem">
+                <div style="margin-top:16px">
+                  <h3 style="margin:0 0 4px">GEMATRIJA tiketi</h3>
+                  <p class="hint" style="margin:0 0 10px"
+                     x-text="'Datum ' + lab.podaci.predlog.gem.datum.datum + ', zalazak u Beogradu ' + lab.podaci.predlog.gem.datum.zalazak
+                       + (lab.podaci.predlog.gem.datum.posle_zalaska ? ', izvlačenje je posle zalaska' : ', izvlačenje je pre zalaska')
+                       + ': hebrejski datum ' + lab.podaci.predlog.gem.datum.hebrejski + ', zapis koji se boduje: '"></p>
+                  <p style="margin:-6px 0 10px; font-size:18px"><bdi dir="rtl" x-text="lab.podaci.predlog.gem.datum.zapis"></bdi></p>
+                  <div class="grid g-4">
+                    <template x-for="m in labGemModeli()" :key="m">
+                      <div><div class="label muted" style="font-size:12px; margin-bottom:6px" x-text="lab.podaci.gem.modeli[m]"></div>
+                        <div class="balls"><template x-for="b in lab.podaci.predlog.izbori[m]" :key="b">
+                          <div class="ball sm neutralan" style="border-color:#e0b85a" x-text="b"></div></template></div>
+                        <button class="btn ghost sm" style="margin-top:6px" @click="labOdigraj([m])">+ Moji tiketi</button></div>
+                    </template>
+                  </div>
+                  <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:12px">
+                    <button class="btn ghost" @click="labOdigraj(labGemModeli())">Svi GEMATRIJA tiketi u Moje tikete</button>
+                  </div>
+                  <div style="margin-top:8px; overflow:auto">
+                    <table class="tbl">
+                      <thead><tr><th>Vrednost</th><th>Kalendar</th><th>V</th><th>mod 39</th><th>Koren</th><th>Sefira</th></tr></thead>
+                      <tbody>
+                        <template x-for="v in lab.podaci.predlog.gem.vrednosti" :key="v.kljuc">
+                          <tr><td x-text="v.naziv"></td><td x-text="v.kalendar"></td><td x-text="v.v"></td><td x-text="v.mod39"></td><td x-text="v.koren"></td><td x-text="v.sefira"></td></tr>
+                        </template>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </template>
               <div class="coll-head" style="margin-top:12px" @click="lab.otvoriSkor = !lab.otvoriSkor">
                 <span class="caret" x-text="lab.otvoriSkor ? '▾' : '▸'"></span>
                 <h3>Skor svakog broja</h3>
@@ -1261,6 +1329,10 @@
                   se ne svode dalje (29 → 11). NUM-RULE daje 100/7 poena za svako od sedam pravila koje broj ispuni. NUM-HISTORY je stopa
                   (pojavljivanja + 20·7/39) / (kola + 20) u ranijim kolima iste kategorije, prosek po porodicama. Skor nije verovatnoća dobitka.
                   Pošto se Loto izvlači samo utorkom i petkom, koren naziva dana ima samo dve vrednosti, pa taj deo malo razlikuje kola.</p>
+                <p><strong>Gematrija.</strong> Hebrejskim slovima se dodeljuju vrednosti (א=1 … ת=400). Boduje se hebrejski datum kola zapisan slovima
+                  bez hiljada (npr. ז׳ טבת תשפ״ז = 7. tevet 5787), koji daje biblioteka pyluach. Standardna gematrija sabira vrednosti slova,
+                  mala svako slovo svodi bez nula (ר=200 → 2), a proširena završnim slovima daje 500–900 (razlikuje se samo kod meseci ניסן, סיון, חשון).
+                  Sefirotski ciklus je 1 + (V − 1) mod 10. Hebrejski dan počinje zalaskom sunca, pa se za izvlačenje posle zalaska uzima sledeći dan.</p>
                 <p><strong>Višestruko testiranje.</strong> Svaki model je još jedna prilika da se slučajno „nešto nađe". Holmova korekcija
                   podiže p-vrednosti tako da je ukupna verovatnoća lažnog nalaza i dalje najviše 5 %.</p>
                 <p><strong>Šta se očekuje.</strong> Bubanj ne zna koji je datum ni šta je ranije izvučeno, pa se očekuje da sva tri modela

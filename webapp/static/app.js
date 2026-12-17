@@ -355,6 +355,7 @@ function app() {
 
     labModeli() { return ['A', 'B', 'C', 'D', 'K']; },
     labNumModeli() { const d = this.lab.podaci; return d && d.num ? Object.keys(d.num.modeli) : []; },
+    labGemModeli() { const d = this.lab.podaci; return d && d.gem ? Object.keys(d.gem.modeli) : []; },
     labNumKratko(m) { return m.replace('NUM-', ''); },
     labBoja(m) { return { A: BOJE.hladan, B: '#c77dff', C: BOJE.svez, D: BOJE.vruc, K: BOJE.neutralan }[m]; },
     // Izbor kola iz rasporeda: datum dolazi iz rasporeda (server), ne iz polja.
@@ -505,6 +506,27 @@ function app() {
       if (perm.length) deo.push(`permutacioni test ispod ${this.grBroj(d.alfa, 2)} (bez korekcije): ${perm.join(', ')}`);
       return 'Odstupanje — ' + deo.join('; ') + '. Prema specifikaciji ovo je razlog za dodatnu proveru, ne dokaz: rezultat mora da se '
         + 'ponovi u sve četiri četvrtine i na novim, ranije neviđenim kolima, bez menjanja pravila.';
+    },
+    labZakljucakGem() {
+      const d = this.lab.podaci; if (!d || !d.ok || !d.gem) return '';
+      const R = d.rezultati, G = this.labGemModeli();
+      const iznad = G.filter(m => R[m].znacajno), perm = G.filter(m => R[m].p_perm <= d.alfa);
+      const ispod = G.filter(m => R[m].interval && R[m].interval[1] < d.ocekivano);
+      let t;
+      if (!iznad.length && !perm.length) {
+        const najbolji = G.reduce((a, m) => R[m].prosek > R[a].prosek ? m : a, G[0]);
+        t = `Nijedan GEM model ne pogađa više od slučajnog izbora. Najviši prosek ima ${najbolji} `
+          + `(${this.grBroj(R[najbolji].prosek, 3)} po kolu, slučajno ${this.grBroj(d.ocekivano, 3)}). Prediktivna prednost nije pokazana.`;
+      } else {
+        const deo = [];
+        if (iznad.length) deo.push(`iznad slučajnog posle Holmove korekcije: ${iznad.join(', ')}`);
+        if (perm.length) deo.push(`permutacioni test ispod ${this.grBroj(d.alfa, 2)} (bez korekcije): ${perm.join(', ')}`);
+        t = 'Odstupanje — ' + deo.join('; ') + '. To je razlog za proveru na novim kolima bez menjanja pravila, ne dokaz.';
+      }
+      if (ispod.length) t += ` ${ispod.join(', ')} je ispod slučajnog (ceo 95 % interval ispod ${this.grBroj(d.ocekivano, 3)}). `
+        + 'Ispravan bubanj ne može da „izbegava" tiket napravljen pre izvlačenja, pa je to najverovatnije slučajnost među mnogo testiranih modela; '
+        + 'biranje „suprotnih" brojeva bi bilo štelovanje posle gledanja u rezultat.';
+      return t;
     },
     labNumPravila(r) {
       const ime = { date_root: 'koren datuma', draw_cycle: 'ciklus kola', day_cycle: 'ciklus dana', month_root: 'koren meseca',
@@ -2548,7 +2570,7 @@ function app() {
       if (izvor.startsWith('prognoza:')) return 'Prognoza · ' + izvor.slice(9);
       if (izvor.startsWith('lab:')) {
         const m = izvor.slice(4);
-        return 'Laboratorija · ' + (m === 'K' ? 'kontrola' : m.startsWith('NUM-') ? m : 'Model ' + m);
+        return 'Laboratorija · ' + (m === 'K' ? 'kontrola' : (m.startsWith('NUM-') || m.startsWith('GEM-')) ? m : 'Model ' + m);
       }
       return { rucno: 'ručno', generator: 'Generator', sekv: 'Sekvencijalni', graditelj: 'Graditelj', uvoz: 'uvoz', laboratorija: 'Laboratorija' }[izvor] || izvor;
     },

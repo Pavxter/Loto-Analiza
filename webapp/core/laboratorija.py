@@ -30,6 +30,9 @@ rezultatu; svako „štelovanje dok ne proradi" bi obesmislilo test):
           ciklusi 1–9, glavni brojevi, istorijska kalibracija, ensemble), vidi
           webapp/core/num_lotto.py. Uz tačnu p dobijaju i permutacioni test i
           bootstrap interval.
+  GEM-* — GEMATRIJA 7/39 v1.0: gregorijanski kalendar, hebrejski kalendar sa
+          gematrijom zapisa datuma, i oba zajedno (webapp/core/gematrija.py).
+          Isti dodatni testovi kao NUM-LOTTO.
 
 Pored modela, dve grupe testova bez ikakvih parametara (ne uče ništa, pa nema
 ni čega da „procuri" iz budućnosti):
@@ -51,8 +54,8 @@ Nulta hipoteza: izbor napravljen pre izvlačenja ne utiče na bubanj, pa je broj
 pogodaka u svakom kolu hipergeometrijski (39 brojeva, 7 izvučeno, 7 izabrano),
 μ = 49/39 ≈ 1,256, nezavisno od toga KAKO je izbor napravljen. Zbir pogodaka
 kroz n kola ima tačnu raspodelu (n-struka konvolucija), iz nje jednostrana
-p-vrednost „bar ovoliko pogodaka". Svaki testirani model (A–D i osam NUM-LOTTO
-režima) je jedan test, pa se p koriguje Holmovom metodom preko svih. Kontrola K se testira isto, kao provera da test ne „vidi"
+p-vrednost „bar ovoliko pogodaka". Svaki testirani model (A–D, osam NUM-LOTTO
+režima i tri GEM modela) je jedan test, pa se p koriguje Holmovom metodom preko svih. Kontrola K se testira isto, kao provera da test ne „vidi"
 efekat tamo gde ga sigurno nema.
 """
 
@@ -64,7 +67,7 @@ import re
 import numpy as np
 from scipy.signal import fftconvolve
 
-from webapp.core import num_lotto
+from webapp.core import gematrija, num_lotto
 
 N_BROJEVA = 39
 IZBOR = 7
@@ -90,7 +93,9 @@ MODELI = {
 # NUM-LOTTO 7/39 v0.1 (webapp/core/num_lotto.py): osam numeroloških režima.
 NUM_MODELI = dict(num_lotto.REZIMI)
 # Svi testirani modeli ulaze u istu korekciju za višestruko testiranje.
-TESTIRANI = ("A", "B", "C", "D", *NUM_MODELI)
+# GEMATRIJA 7/39 v1.0 (webapp/core/gematrija.py): tri kalendarska modela.
+GEM_MODELI = dict(gematrija.MODELI)
+TESTIRANI = ("A", "B", "C", "D", *NUM_MODELI, *GEM_MODELI)
 
 BROJEVI = np.arange(1, N_BROJEVA + 1)
 
@@ -501,7 +506,7 @@ def analiza(istorija, kolo_sledeceg=None, datum_sledeceg=None, raspored=None):
     n = len(istorija)
     sa_datumom = sum(1 for _k, d, _b in istorija if parsiraj_datum(d))
     osnova = {
-        "modeli": {**MODELI, **NUM_MODELI}, "testirani": list(TESTIRANI), "broj_kola": n,
+        "modeli": {**MODELI, **NUM_MODELI, **GEM_MODELI}, "testirani": list(TESTIRANI), "broj_kola": n,
         "min_kola": MIN_START + 50, "prozor": PROZOR, "start": MIN_START,
         "kola_sa_datumom": sa_datumom, "alfa": ALFA,
         "ocekivano": _r(MU), "sigma": _r(SIGMA),
@@ -519,6 +524,12 @@ def analiza(istorija, kolo_sledeceg=None, datum_sledeceg=None, raspored=None):
     for m, h in pogoci_num.items():
         od, do = num_lotto.bootstrap(h)
         rez[m].update({"p_perm": _r(p_perm[m], 4), "interval": [_r(od), _r(do)]})
+    pogoci_gem = gematrija.walk_forward(istorija, MIN_START)
+    p_perm_gem = gematrija.permutacioni_test(istorija, MIN_START, pogoci_gem)
+    for m, h in pogoci_gem.items():
+        rez[m] = sazetak_modela(h)
+        od, do = num_lotto.bootstrap(h)
+        rez[m].update({"p_perm": _r(p_perm_gem[m], 4), "interval": [_r(od), _r(do)]})
     kor = holm([rez[m]["p"] for m in TESTIRANI])
     for m, pk in zip(TESTIRANI, kor):
         rez[m]["p_holm"] = _r(pk, 6)
@@ -548,6 +559,14 @@ def analiza(istorija, kolo_sledeceg=None, datum_sledeceg=None, raspored=None):
             "broj_znacajnih": sum(1 for m in NUM_MODELI if rez[m]["znacajno"]),
             "broj_perm_znacajnih": sum(1 for m in NUM_MODELI if rez[m]["p_perm"] <= ALFA),
             "provera": num_lotto.proveri_istoriju(istorija),
+        },
+        "gem": {
+            "verzija": gematrija.VERZIJA, "modeli": GEM_MODELI,
+            "vreme_izvlacenja": gematrija.VREME_IZVLACENJA.strftime("%H:%M"),
+            "udeo_posle_zalaska": gematrija.udeo_posle_zalaska(istorija),
+            "permutacija": gematrija.PERMUTACIJA,
+            "broj_znacajnih": sum(1 for m in GEM_MODELI if rez[m]["znacajno"]),
+            "broj_perm_znacajnih": sum(1 for m in GEM_MODELI if rez[m]["p_perm"] <= ALFA),
         },
         "predlog": predlog(istorija, kolo_sledeceg, datum_sledeceg, raspored),
     }
@@ -607,8 +626,11 @@ def predlog(istorija, kolo=None, datum=None, raspored=None):
     izbori, sk = izbori_za_kolo(n, int(kolo), d.isoformat(), kum, poslednje)
     num = num_lotto.predlog(istorija, int(kolo), d, n + _kola_napred(istorija, int(kolo), raspored))
     izbori.update(num["izbori"])
+    gem = gematrija.predlog(d)
+    izbori.update(gem["izbori"])
     return {
         "num": num,
+        "gem": gem,
         "kontekst": {**kontekst(int(kolo), d.isoformat()),
                      "koren_godine": koren(zbir_cifara(d.year))},
         "izvor_datuma": izvor,
