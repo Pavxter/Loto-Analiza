@@ -9,6 +9,8 @@ import json
 import os
 import re
 import sqlite3
+import threading
+import time
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException, UploadFile, File
@@ -19,7 +21,7 @@ from pydantic import BaseModel
 
 from webapp.core import (konfig, baza, analitika, rangiranje, generator, bektest,
                          prognoza, razlicitost, istorija, mapa, sinteza, sekvencijalni,
-                         odigrano, graditelj, haos, laboratorija)
+                         odigrano, graditelj, haos, laboratorija, pracenje)
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 
@@ -63,6 +65,29 @@ def _startup():
         finally:
             konfig.vrati_igru(token)
     _oceni_odigrano()       # tiketi čija su kola izvučena dok app nije radio
+    threading.Thread(target=_pracenje_petlja, daemon=True, name="pracenje").start()
+
+
+PRACENJE_PROVERA_S = 600    # na koliko sekundi se proverava da li treba zapisati tikete
+
+
+def _zapisi_pracenje():
+    """Praćenje unapred: tiketi zamrznutih modela za sledeće kolo (baza Lota)."""
+    conn = _konekcija_tiketa()
+    try:
+        return pracenje.zapisi(conn)
+    finally:
+        conn.close()
+
+
+def _pracenje_petlja():
+    """Dok aplikacija radi, pre svakog kola sama zapiše tikete svih modela."""
+    while True:
+        try:
+            _zapisi_pracenje()
+        except Exception as e:          # greška ne sme da ugasi proveru
+            print(f"Praćenje unapred: {e}")
+        time.sleep(PRACENJE_PROVERA_S)
 
 
 @app.get("/api/igre")
@@ -767,6 +792,7 @@ def api_dodaj_kolo(z: KoloZahtev):
     finally:
         conn.close()
     _invalidiraj()
+    _posle_promene_istorije()
     return rezime
 
 
@@ -846,6 +872,7 @@ async def api_uvoz(fajl: UploadFile = File(...), zameni: bool = False):
         conn.close()
     _oceni_odigrano()
     _invalidiraj()
+    _posle_promene_istorije()
     return {
         "uvezeno": uvezeno,
         "ukupno_u_fajlu": len(df),
@@ -1284,6 +1311,38 @@ def api_laboratorija(kolo: Optional[int] = None, datum: str = ""):
     if rez.get("ok"):
         rez["predlog"] = laboratorija.predlog(ist, kolo, datum or None, rasp)
     return rez
+
+
+def _posle_promene_istorije():
+    """Novo kolo pomera raspored: odmah zapiši tikete za sledeće (ako im nije prošao rok)."""
+    try:
+        _zapisi_pracenje()
+    except Exception as e:
+        print(f"Praćenje unapred: {e}")
+
+
+@app.get("/api/pracenje")
+def api_pracenje():
+    """Praćenje unapred: zapiše tikete za sledeće kolo ako fale, pa vrati ocenu svih
+    zapisanih tiketa (po modelu i verziji) i spisak kola."""
+    conn = _konekcija_tiketa()
+    try:
+        zapis = pracenje.zapisi(conn)
+        rez = pracenje.oceni(conn)
+    finally:
+        conn.close()
+    rez["poslednji_zapis"] = zapis
+    return rez
+
+
+@app.get("/api/pracenje/izvoz")
+def api_pracenje_izvoz():
+    """Svi zapisi praćenja kao JSON (rezervna kopija; baza se prenosi ručno)."""
+    conn = _konekcija_tiketa()
+    try:
+        return {"verzija": pracenje.VERZIJA, "zapisi": pracenje.izvoz(conn)}
+    finally:
+        conn.close()
 
 
 def _raspored():

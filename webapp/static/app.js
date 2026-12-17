@@ -95,6 +95,7 @@ function app() {
       { grupa: 'Predviđanje', id: 'graditelj', naziv: 'Graditelj', ico: '🧱', opis: 'Potencijal → ritam i parovi → kombinacija, korak po korak', period: false },
       { grupa: 'Predviđanje', id: 'bektest', naziv: 'Bektest', ico: '🧪', opis: 'Uspešnost sačuvanih strategija', period: false },
       { grupa: 'Predviđanje', id: 'laboratorija', naziv: 'Laboratorija modela', ico: '🔢', opis: 'Statistika, numerologija i hibrid kroz celu istoriju — naspram slučajnog izbora', period: false },
+      { grupa: 'Predviđanje', id: 'pracenje', naziv: 'Praćenje unapred', ico: '📅', opis: 'Zamrznuti modeli zapisuju tikete pre svakog kola, posle izvlačenja se ocenjuju', period: false },
       { grupa: 'Predviđanje', id: 'sinteza', naziv: 'Sinteza', ico: '⚖️', opis: 'Svi metodi i testovi pod istim sudom — jedna tabela, jedna korekcija', period: false },
       { grupa: 'Moja igra', id: 'tiketi', naziv: 'Moji tiketi', ico: '🎟️', opis: 'Dnevnik odigranih kombinacija po kolima', period: false },
       { grupa: null, id: 'podaci', naziv: 'Podaci', ico: '🗄️', opis: 'Unos kola i uvoz istorije', period: false },
@@ -151,6 +152,7 @@ function app() {
     lab: { podaci: null, radi: false, kolo: null, datum: '', otvoriKako: false, otvoriSkor: false, otvoriNumSkor: false,
            eProzor: 50, rasporedTekst: '', otvoriRaspored: false,
            rasp: { kola: [], bez_izvlacenja: [] }, vanDatum: '' },
+    pr: { podaci: null, radi: false, prikazKola: 10 },
 
     aktivna() { return this.strane.find(s => s.id === this.strana) || this.strane[0]; },
     nazivIgre() { return (this.igre.find(g => g.id === this.igra) || this.igre[0]).naziv; },
@@ -182,6 +184,7 @@ function app() {
         mapa: () => this.ucitajMapu(),
         haos: () => this.ucitajHaos(),
         laboratorija: () => this.ucitajLab(),
+        pracenje: () => this.ucitajPracenje(),
         statistika: () => this.ucitajStatistiku(),
         razlicitost: () => this.ucitajRazlicitost(),
         rangiranje: () => this.ucitajRang(),
@@ -336,6 +339,65 @@ function app() {
         + 'Redosled kola ne nosi informaciju, što znači da nema ni determinističkog haosa ni kratkoročne predvidljivosti — kao što se i očekuje od ispravnog bubnja.';
       return `Samo ${z} od 3 testa odstupa od izmešanih nizova, a haos traži sva tri zajedno (i zasićenje dimenzije). `
         + 'Pri pragu 0,05 jedan „pogodak" od tri očekuje se slučajno u otprilike svakom sedmom pokušaju; proveri sa drugom serijom ili dimenzijom pre nego što mu poveruješ.';
+    },
+
+    // ---------- Praćenje unapred (zamrznuti modeli, tiketi zapisani pre kola) ----------
+    async ucitajPracenje() {
+      const p = this.pr;
+      p.radi = true;
+      try {
+        p.podaci = await jget('/api/pracenje');
+        this.$nextTick(() => this.crtajPracenje());
+      } catch (e) { this.toast('Greška: ' + e.message, 'err'); }
+      finally { p.radi = false; }
+    },
+    prVreme(utc) {
+      const d = new Date(utc);
+      return isNaN(d) ? utc : d.toLocaleString('sr-RS', { dateStyle: 'short', timeStyle: 'short' });
+    },
+    prSledece() {
+      const d = this.pr.podaci; if (!d) return '—';
+      const ceka = d.kola.find(k => !k.izvuceno);
+      return ceka ? 'kolo ' + this.formatKolo(ceka.kolo) + ' zapisano' : ((d.poslednji_zapis && d.poslednji_zapis.poruka) || '—');
+    },
+    prZakljucak() {
+      const d = this.pr.podaci; if (!d) return '';
+      const n = d.broj_ocenjenih_kola;
+      if (!n) return 'Još nijedno zapisano kolo nije izvučeno. Prvi rezultat stiže posle prvog izvlačenja za koje su tiketi zapisani na vreme.';
+      const iznad = d.rezultati.filter(x => x.model !== 'K' && x.znacajno).map(x => x.model);
+      const mde = this.grBroj(d.najmanji_efekat, 2);
+      if (iznad.length) return `Posle ${n} kola iznad slučajnog (posle Holma): ${iznad.join(', ')}. To treba da izdrži još kola pre nego što se poveruje.`;
+      return `Posle ${n} ocenjenih kola nijedan model nije iznad slučajnog izbora (posle Holma). `
+        + `Sa ovoliko kola mogao bi da se otkrije tek model koji pogađa bar ${mde} broja po kolu više od slučajnog, pa je za sitnije efekte još rano.`;
+    },
+    crtajPracenje(pokusaj = 0) {
+      const d = this.pr.podaci;
+      if (!d || !d.broj_ocenjenih_kola) return;
+      const el = document.getElementById('pr-visak');
+      if (!el || !el.clientWidth) {
+        if (this.strana === 'pracenje' && pokusaj < 40) setTimeout(() => this.crtajPracenje(pokusaj + 1), 50);
+        return;
+      }
+      const os = d.kola_ocenjena, poz = Object.fromEntries(os.map((k, i) => [k, i]));
+      const gr = os.map((_k, i) => +(1.96 * d.sigma * Math.sqrt(i + 1)).toFixed(2));
+      const granica = (naziv, znak) => ({ name: naziv, type: 'line', data: gr.map(v => znak * v), symbol: 'none',
+        lineStyle: { color: BOJE.tekst, type: 'dotted', width: 1 }, itemStyle: { color: BOJE.tekst }, tooltip: { show: false } });
+      const tekuci = d.rezultati.filter(x => x.tekuca);
+      const niz = x => { const v = Array(os.length).fill(null); x.kola_lista.forEach((k, i) => { v[poz[k]] = x.visak[i]; }); return v; };
+      crtaj('pr-visak', {
+        ...bazaOpcija(),
+        tooltip: { trigger: 'axis', backgroundColor: '#1c2330', borderColor: '#262d3a', textStyle: { color: '#e6edf3' },
+                   valueFormatter: v => v == null ? '—' : this.grBroj(v, 1) },
+        legend: { top: 0, type: 'scroll', textStyle: { color: BOJE.tekst }, data: tekuci.map(x => x.model) },
+        grid: { left: 58, right: 16, top: 52, bottom: 40 },
+        xAxis: { type: 'category', data: os.map(k => this.formatKolo(k)), name: 'kolo', nameLocation: 'middle', nameGap: 26 },
+        yAxis: { type: 'value', name: 'pogodaka više od očekivanog', nameLocation: 'middle', nameGap: 40, splitLine: { lineStyle: { color: BOJE.mreza } } },
+        series: [granica('granica slučajnosti (95 %)', 1), granica('donja', -1),
+          ...tekuci.map(x => ({ name: x.model, type: 'line', data: niz(x), connectNulls: true, symbol: os.length > 30 ? 'none' : 'circle',
+            lineStyle: { width: x.model === 'K' ? 1.5 : 1.5, type: x.model === 'K' ? 'dashed' : 'solid',
+                         ...(x.model === 'K' ? { color: BOJE.neutralan } : {}) },
+            ...(x.model === 'K' ? { itemStyle: { color: BOJE.neutralan } } : {}) }))],
+      });
     },
 
     // ---------- Laboratorija modela (A statistika, B numerologija, C hibrid, K slučajno) ----------

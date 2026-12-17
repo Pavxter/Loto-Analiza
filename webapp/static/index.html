@@ -1444,6 +1444,104 @@
         </template>
       </section>
 
+      <section x-show="strana==='pracenje'">
+        <div class="card">
+          <h3>Praćenje unapred: modeli zapisuju tikete pre kola</h3>
+          <p class="hint" style="margin:6px 0 0">
+            Svi modeli Laboratorije su zamrznuti. Pre svakog kola iz rasporeda aplikacija sama zapiše tiket svakog modela
+            (dok radi, proverava na 10 minuta i odmah posle unosa kola), sa vremenom upisa. Zapis se posle ne može menjati ni brisati,
+            a tiket zapisan posle početka izvlačenja (<span x-text="pr.podaci ? pr.podaci.vreme_izvlacenja : '20:00'"></span>, Beograd) se ne računa.
+            Kad uneseš rezultat kola, tiketi se ocene. Ovo je najčistiji mogući test: pravila ne mogu biti podešena prema kolima koja još nisu izvučena.
+            Promena modela znači novu verziju; stari zapisi ostaju i ocenjuju se odvojeno.
+          </p>
+        </div>
+
+        <template x-if="pr.radi && !pr.podaci">
+          <div class="center-load"><div class="spinner"></div>Učitavam praćenje…</div>
+        </template>
+        <template x-if="pr.podaci">
+          <div>
+            <div class="card" style="margin-top:16px">
+              <h3>Stanje</h3>
+              <div class="grid g-4" style="margin:10px 0">
+                <div class="kpi"><span class="label">Ocenjenih kola</span><span class="value sm" x-text="pr.podaci.broj_ocenjenih_kola"></span></div>
+                <div class="kpi"><span class="label">Sledeći zapis</span><span class="value sm" x-text="prSledece()"></span></div>
+                <div class="kpi"><span class="label">Propuštena kola</span><span class="value sm" x-text="pr.podaci.propusteno.length"></span></div>
+                <div class="kpi"><span class="label">Zapisi</span><span class="value sm">
+                  <span class="tag" :class="pr.podaci.lanac.ispravan ? 'ok' : 'warn'"
+                        x-text="pr.podaci.lanac.ispravan ? pr.podaci.lanac.zapisa + ' netaknuto' : 'izmenjeni posle upisa!'"></span></span></div>
+              </div>
+              <p style="margin:0" x-text="prZakljucak()"></p>
+              <p class="hint" style="margin:8px 0 0">
+                Koliko kola treba: da se sa snagom 80 % otkrije model koji pogađa 0,1 broj po kolu više od slučajnog treba
+                <span x-text="pr.podaci.kola_za_efekat['0.1']"></span> kola (oko <span x-text="Math.round(pr.podaci.kola_za_efekat['0.1'] / 104)"></span> godina),
+                za 0,2 broja <span x-text="pr.podaci.kola_za_efekat['0.2']"></span>, a za 0,3 broja <span x-text="pr.podaci.kola_za_efekat['0.3']"></span> kola.
+                <span x-show="pr.podaci.propusteno.length">Propuštena su kola za koja tiketi nisu zapisani na vreme (aplikacija nije radila pre izvlačenja).</span>
+                <a href="/api/pracenje/izvoz" target="_blank" style="color:var(--accent)">Rezervna kopija zapisa (JSON)</a>; zapisi su u bazi Lota, pa je ne zamenjuj starom kopijom.
+              </p>
+            </div>
+
+            <div class="card" style="margin-top:16px" x-show="pr.podaci.broj_ocenjenih_kola">
+              <h3>Kumulativni višak pogodaka</h3>
+              <p class="hint">Za svako ocenjeno kolo: pogoci modela minus očekivanih <span x-text="grBroj(pr.podaci.ocekivano, 3)"></span>, sabrano.
+                Isprekidane linije su pojas u kom slučajan izbor ostaje u 95 % slučajeva.</p>
+              <div id="pr-visak" class="chart" style="height:340px"></div>
+            </div>
+
+            <div class="card" style="margin-top:16px" x-show="pr.podaci.rezultati.length">
+              <h3>Rezultati po modelu</h3>
+              <table class="tbl" style="margin-top:6px">
+                <thead><tr><th>Model</th><th>Verzija</th><th>Kola</th><th>Pogodaka</th><th>Po kolu</th><th>95 % interval</th><th>z</th><th>p</th><th>p (Holm)</th></tr></thead>
+                <tbody>
+                  <template x-for="x in pr.podaci.rezultati" :key="x.model + x.verzija">
+                    <tr :class="x.tekuca ? '' : 'muted'"><td x-text="pr.podaci.modeli[x.model] || x.model"></td>
+                      <td class="muted" x-text="x.verzija + (x.tekuca ? '' : ' (stara)')"></td>
+                      <td x-text="x.kola"></td><td x-text="x.pogodaka"></td>
+                      <td x-text="grBroj(x.prosek, 3)"></td>
+                      <td x-text="x.interval[0] == null ? '—' : grBroj(x.interval[0], 2) + '–' + grBroj(x.interval[1], 2)"></td>
+                      <td x-text="grBroj(x.z, 2)"></td><td x-text="labP(x.p)"></td>
+                      <td><span :class="x.znacajno ? 'tag warn' : ''" x-text="x.model === 'K' ? 'kontrola' : labP(x.p_holm)"></span></td></tr>
+                  </template>
+                </tbody>
+              </table>
+              <p class="hint" style="margin:8px 0 0">Slučajno je <span x-text="grBroj(pr.podaci.ocekivano, 3)"></span> po kolu. p je tačna i jednostrana
+                (bar ovoliko pogodaka), Holm koriguje preko svih praćenih modela osim kontrole; interval je bootstrap.</p>
+            </div>
+
+            <div class="card" style="margin-top:16px">
+              <h3>Zapisani tiketi po kolu</h3>
+              <p class="hint" x-show="!pr.podaci.kola.length" x-text="(pr.podaci.poslednji_zapis && pr.podaci.poslednji_zapis.poruka) || 'Još nema zapisa.'"></p>
+              <template x-for="(k, i) in pr.podaci.kola.slice(0, pr.prikazKola)" :key="k.kolo">
+                <details style="margin-top:8px" :open="i === 0">
+                  <summary>
+                    <strong x-text="'Kolo ' + formatKolo(k.kolo)"></strong>
+                    <span class="muted" x-text="' — ' + k.datum + ', zapisano ' + prVreme(k.zapisano)"></span>
+                    <span class="tag" style="margin-left:6px" x-text="k.izvuceno ? 'ocenjeno' : 'čeka izvlačenje'"></span>
+                    <span class="tag warn" style="margin-left:6px" x-show="k.zaostatak" x-text="'istorija kasni ' + k.zaostatak + ' kola'"></span>
+                  </summary>
+                  <div class="balls" style="margin:8px 0" x-show="k.izvuceno">
+                    <span class="muted" style="margin-right:6px">Izvučeno:</span>
+                    <template x-for="b in (k.izvuceno || [])" :key="b"><div class="ball sm hladan" x-text="b"></div></template>
+                  </div>
+                  <table class="tbl">
+                    <thead><tr><th>Model</th><th>Tiket</th><th>Pogoci</th></tr></thead>
+                    <tbody>
+                      <template x-for="(t, ime) in k.tiketi" :key="ime">
+                        <tr><td x-text="ime"></td>
+                          <td><div class="balls"><template x-for="b in t.brojevi" :key="b">
+                            <div class="ball sm" :class="k.izvuceno && k.izvuceno.includes(b) ? 'active' : 'neutralan'" x-text="b"></div></template></div></td>
+                          <td x-text="t.stanje === 'oceneno' ? t.pogoci : (t.stanje === 'čeka' ? '—' : 'posle roka')"></td></tr>
+                      </template>
+                    </tbody>
+                  </table>
+                </details>
+              </template>
+              <button class="btn" style="margin-top:10px" x-show="pr.podaci.kola.length > pr.prikazKola" @click="pr.prikazKola += 10">Prikaži još</button>
+            </div>
+          </div>
+        </template>
+      </section>
+
       <!-- ============ RAZLIČITOST ============ -->
       <section x-show="strana==='razlicitost'">
         <template x-if="loading"><div class="center-load"><div class="spinner"></div>Računam preklapanja…</div></template>
