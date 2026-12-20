@@ -25,7 +25,7 @@ MIN_PRIKAZ = 4
 # Koliko najbližih kola se navodi poimence.
 NAJBLIZIH = 5
 
-IZVORI = ("rucno", "generator", "sekv", "graditelj", "uvoz")
+IZVORI = ("rucno", "generator", "sekv", "graditelj", "uvoz", "sidra")
 
 
 def normalizuj(brojevi):
@@ -46,7 +46,8 @@ IZVORI_LABORATORIJE = ("A", "B", "C", "D", "K",    # modeli Laboratorije (labora
                        "NUM-MASTER", "NUM-RULE", "NUM-HISTORY", "NUM-ENSEMBLE",
                        "GEM-GREG", "GEM-HEB", "GEM-OBA",                     # GEMATRIJA modeli
                        "GEM-SIDURI", "GEM-ATBASH", "GEM-HEB2",
-                       "META-T", "META-K")                                   # meta-modeli
+                       "META-T", "META-K",                                   # meta-modeli
+                       *(f"SID-{k}" for k in range(1, 8)))                   # SIDRA (sidro + pratioci)
 
 
 def ispravan_izvor(izvor):

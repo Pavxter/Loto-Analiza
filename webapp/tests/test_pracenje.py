@@ -9,6 +9,7 @@ Pokriveni kriterijumi:
     računa, kumulativni rezultat sa Holmom, propuštena kola,
   - heš lanac otkriva naknadnu izmenu baze,
   - nova verzija modela dobija nov zapis za isto kolo, stari ostaje i ocenjuje se odvojeno,
+  - SID-1 … SID-7 su isti kao walk-forward tiketi sidara,
   - zamrzavanje: tiketi svih modela na fiksnoj istoriji su isti kao u zapisanom otisku
     (promena pravila bez nove verzije obara test),
   - API rute rade.
@@ -26,7 +27,7 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-from webapp.core import baza, laboratorija as L, pracenje as P  # noqa: E402
+from webapp.core import baza, laboratorija as L, pracenje as P, sidra as S  # noqa: E402
 from webapp.tests.test_laboratorija import _slucajna  # noqa: E402
 
 ZAMRZNUTO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "podaci", "pracenje_zamrznuto.json")
@@ -65,7 +66,7 @@ def test_zapis_i_nepromenljivost():
     conn = _baza(_slucajna(300))
     (k1, d1), (k2, d2) = _raspored(conn)[:2]
     z = P.zapisi(conn, _u(d1, 10))
-    assert z["zapisano"] == len(P.MODELI) == 21 and z["kolo"] == k1 and z["zaostatak"] == 0, z
+    assert z["zapisano"] == len(P.MODELI) == 28 and z["kolo"] == k1 and z["zaostatak"] == 0, z
     assert P.zapisi(conn, _u(d1, 19))["zapisano"] == 0          # već zapisano
     for upit in ("UPDATE pracenje_tiketi SET b1 = 1", "DELETE FROM pracenje_tiketi"):
         try:
@@ -81,7 +82,7 @@ def test_zapis_i_nepromenljivost():
         assert "pre izvlačenja" in str(e)
     # Posle 20:00 prvo kolo je izgubljeno: sledeće se zapisuje uz zaostatak 1.
     z = P.zapisi(conn, _u(d1, 20))
-    assert z["kolo"] == k2 and z["zaostatak"] == 1 and z["zapisano"] == 21, z
+    assert z["kolo"] == k2 and z["zaostatak"] == 1 and z["zapisano"] == 28, z
     print("test_zapis_i_nepromenljivost: OK")
 
 
@@ -98,9 +99,12 @@ def test_isto_kao_walk_forward_i_ocena():
     kolo = next(x for x in o["kola"] if x["kolo"] == k1)
     for m in ("A", "B", "C", "D", "K"):
         assert kolo["tiketi"][m]["brojevi"] == wf[m][0].tolist(), m
+    _osn, T = S.tiketi_walk_forward(puna, start=len(puna) - 1)
+    for k, t in enumerate(T[0], 1):
+        assert kolo["tiketi"][f"SID-{k}"]["brojevi"] == t.tolist(), k
     for m, t in kolo["tiketi"].items():
         assert t["stanje"] == "oceneno" and t["pogoci"] == len(set(t["brojevi"]) & set(izvuceno)), m
-    assert o["broj_ocenjenih_kola"] == 1 and len(o["rezultati"]) == 21 and o["lanac"]["ispravan"]
+    assert o["broj_ocenjenih_kola"] == 1 and len(o["rezultati"]) == 28 and o["lanac"]["ispravan"]
     assert all(x["kola"] == 1 and "p_holm" in x for x in o["rezultati"])
     # Sledeće kolo zapisano, a rezultat unet sa ranijim datumom (izvučeno pre zapisa): ne računa se.
     (k2, d2), = _raspored(conn)[:1]
@@ -141,7 +145,7 @@ def test_nova_verzija():
     _unesi(conn, k1, d1.isoformat(), (1, 2, 3, 4, 5, 6, 7))
     o = P.oceni(conn)
     a = [x for x in o["rezultati"] if x["model"] == "A"]
-    assert {x["verzija"] for x in a} == {"LAB-739 v1.0", "LAB-739 v1.1"} and len(o["rezultati"]) == 26
+    assert {x["verzija"] for x in a} == {"LAB-739 v1.0", "LAB-739 v1.1"} and len(o["rezultati"]) == 33
     assert len(o["lanac"]) and o["lanac"]["ispravan"]
     print("test_nova_verzija: OK")
 
@@ -152,7 +156,7 @@ def test_vise_kola_unapred():
     conn = _baza(ist[:300])
     for j in range(300, 330):
         (k, d), = _raspored(conn)[:1]
-        assert P.zapisi(conn, _u(d, 12))["zapisano"] == 21
+        assert P.zapisi(conn, _u(d, 12))["zapisano"] == 28
         _unesi(conn, k, d.isoformat(), ist[j][2])
     o = P.oceni(conn)
     assert o["broj_ocenjenih_kola"] == 30 and not o["propusteno"] and o["lanac"]["ispravan"]
@@ -164,9 +168,12 @@ def test_vise_kola_unapred():
 def _otisak_modela():
     """Tiketi svih modela za šest kola na fiksnoj slučajnoj istoriji (razne dužine i datumi)."""
     ist = _slucajna(420, seed=739)
-    predlozi = [L.predlog(ist[:n], None, d)
-                for n, d in ((300, "2026-12-18"), (320, "2027-01-05"), (350, "2027-02-27"),
-                             (380, "2027-06-11"), (400, "2028-02-29"), (420, "2029-12-25"))]
+    predlozi = []
+    for n, d in ((300, "2026-12-18"), (320, "2027-01-05"), (350, "2027-02-27"),
+                 (380, "2027-06-11"), (400, "2028-02-29"), (420, "2029-12-25")):
+        p = L.predlog(ist[:n], None, d)
+        p["izbori"].update(S.izbori_za_pracenje(ist[:n], p["izbori"][S.OSNOVA]))
+        predlozi.append(p)
     # Za A–D i skorovi svih 39 brojeva, da se vidi i promena koja ne pomeri tiket.
     skor = {"A": "statistika", "B": "numerologija", "C": "hibrid", "D": "ciklusi"}
     return {m: {"verzija": P.verzija_modela(m),
@@ -216,11 +223,11 @@ def test_api():
     d = c.get("/api/pracenje")
     assert d.status_code == 200, d.text
     d = d.json()
-    assert d["poslednji_zapis"]["zapisano"] in (0, 21) and d["lanac"]["zapisa"] == 21, d["poslednji_zapis"]
+    assert d["poslednji_zapis"]["zapisano"] in (0, 28) and d["lanac"]["zapisa"] == 28, d["poslednji_zapis"]
     assert d["broj_ocenjenih_kola"] == 0 and d["kola"][0]["tiketi"]["A"]["stanje"] == "čeka"
     assert c.get("/api/pracenje").json()["poslednji_zapis"]["zapisano"] == 0
     iz = c.get("/api/pracenje/izvoz").json()
-    assert len(iz["zapisi"]) == 21 and len(iz["zapisi"][0]["brojevi"]) == 7 and "b1" not in iz["zapisi"][0]
+    assert len(iz["zapisi"]) == 28 and len(iz["zapisi"][0]["brojevi"]) == 7 and "b1" not in iz["zapisi"][0]
     print("test_api: OK")
 
 

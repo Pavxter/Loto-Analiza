@@ -89,8 +89,9 @@ def test_api():
     from webapp.core import baza, konfig
     d = tempfile.mkdtemp()
     konfig.PUTANJA_BAZE = os.path.join(d, "loto_baza.db")
-    conn = baza.postavi_bazu()
-    for i, (k, dd, b) in enumerate(_slucajna(160)):
+    baza.postavi_bazu()
+    conn = baza.konekcija()
+    for k, dd, b in _slucajna(160):
         conn.execute("INSERT INTO istorijski_rezultati (kolo, datum, b1, b2, b3, b4, b5, b6, b7) VALUES (?,?,?,?,?,?,?,?,?)",
                      (k, dd, *b))
     conn.commit()
@@ -102,7 +103,7 @@ def test_api():
     j = r.json()
     assert len(j["predlog"]["sidra"]) == 7 and j["verzija"] == S.VERZIJA
     r = c.get("/api/sidra?osnova=A&retro=1")
-    assert r.status_code == 200 and r.json()["retro"]["ok"], r.text
+    assert r.status_code == 200 and r.json()["retro"]["glavna"]["ok"] and r.json()["retro"]["arhiva"]["ok"], r.text
     assert c.get("/api/sidra?brojevi=1,2,3").status_code == 400
 
 
