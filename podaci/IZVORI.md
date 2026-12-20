@@ -9,7 +9,7 @@
 ## Napomene
 
 - Tabela `istorijski_rezultati` u bazi je istorija od 2012001 i po njoj rade sve analize. Redosled kola je redosled `id`, pa se starije kolo ne sme dodati na kraj.
-- Tabela `arhiva_kola` sadrži isto što i `arhiva_1985_2011.csv`. Nijedna analiza je ne koristi.
+- Tabela `arhiva_kola` sadrži isto što i `arhiva_1985_2011.csv`. Aplikacija je ne koristi. Modeli su na njoj provereni odvojeno skriptom `provera_arhive.py`, a rezultat je u `provera_arhive.json` (20.12.2026: 37 testova, nijedan nalaz).
 - U arhivi `redosled_poznat=0` (13 kola) znači da su brojevi na sajtu sortirani, a `datum_u_ritmu=0` (45 kola) da datum odstupa od uobičajenih dana izvlačenja.
 - Redni broj na lotostatistika.rs teče od 30.07.1985: n-to kolo 2012. je 1512+n.
 - Za 2024095 službeni izveštaj daje samo sortirane brojeve, pa redosled izvlačenja nije poznat.
