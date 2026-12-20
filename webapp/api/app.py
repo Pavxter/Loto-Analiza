@@ -21,7 +21,7 @@ from pydantic import BaseModel
 
 from webapp.core import (konfig, baza, analitika, rangiranje, generator, bektest,
                          prognoza, razlicitost, istorija, mapa, sinteza, sekvencijalni,
-                         odigrano, graditelj, haos, laboratorija, pracenje, popularnost)
+                         odigrano, graditelj, haos, laboratorija, pracenje, popularnost, sidra)
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
 
@@ -1310,6 +1310,52 @@ def api_laboratorija(kolo: Optional[int] = None, datum: str = ""):
     rez = dict(_kes()[kljuc])
     if rez.get("ok"):
         rez["predlog"] = laboratorija.predlog(ist, kolo, datum or None, rasp)
+    return rez
+
+
+# ---------------------------------------------------------------------------
+# Sidra — od jedne kombinacije sedam: svaki broj + 6 pratilaca iz istog kola
+# ---------------------------------------------------------------------------
+
+@app.get("/api/sidra")
+def api_sidra(osnova: str = sidra.OSNOVA, brojevi: str = "", kolo: Optional[int] = None, retro: int = 0):
+    """Sedam kombinacija iz osnove: tiket modela Laboratorije `osnova` za kolo `kolo`
+    (podrazumevano sledeće) ili sopstvenih 7 `brojevi`. Uz retro=1 i provera na istoriji
+    i na arhivi 1985–2011 (pamti se dok se podaci ne promene)."""
+    conn = baza.konekcija()
+    try:
+        ist = laboratorija.istorija_iz_conn(conn)
+    finally:
+        conn.close()
+    if len(ist) < laboratorija.MIN_START + 50:
+        return {"ok": False, "verzija": sidra.VERZIJA,
+                "poruka": f"Za sidra treba bar {laboratorija.MIN_START + 50} kola u bazi."}
+    p = laboratorija.predlog(ist, kolo, None, _raspored())
+    if brojevi:
+        try:
+            komb = odigrano.normalizuj([int(x) for x in brojevi.replace(" ", "").split(",") if x])
+        except ValueError as e:
+            raise HTTPException(400, f"Osnova mora biti 7 različitih brojeva 1–39 ({e}).")
+        izvor = "rucno"
+    else:
+        if osnova not in p["izbori"]:
+            raise HTTPException(400, f"Nepoznat model: {osnova}")
+        komb, izvor = p["izbori"][osnova], osnova
+    rez = {"ok": True, "verzija": sidra.VERZIJA, "osnova_testa": sidra.OSNOVA, "izvor": izvor,
+           "modeli": {**laboratorija.MODELI, **laboratorija.NUM_MODELI, **laboratorija.GEM_MODELI,
+                      **laboratorija.META_MODELI},
+           "izbori": p["izbori"], "kontekst": p["kontekst"],
+           "ocekivano_pratilaca": round(sidra.OCEKIVANO_PRATILACA, 4), "p0": round(sidra.P0, 4),
+           "ocekivano": round(laboratorija.MU, 4), "alfa": sidra.ALFA,
+           "predlog": sidra.predlog(ist, komb)}
+    if retro:
+        kljuc = ("sidra_retro", _kes().get("verzija", 0))
+        if kljuc not in _kes():
+            glavna = sidra.retro(ist)
+            arhiva = (sidra.retro_arhive() if konfig.aktivna_igra() == konfig.PODRAZUMEVANA_IGRA
+                      else {"ok": False, "poruka": "Arhiva 1985–2011 postoji samo za Loto."})
+            _kes()[kljuc] = {"glavna": glavna, "arhiva": arhiva, "nalaz": sidra.nalaz(glavna, arhiva)}
+        rez["retro"] = _kes()[kljuc]
     return rez
 
 

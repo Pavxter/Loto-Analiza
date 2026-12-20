@@ -3,8 +3,8 @@
 Walk-forward test (laboratorija.py) je pošten koliko može da bude, ali se uvek
 pušta kroz istoriju koja je već poznata, pa ostaje sumnja da su pravila, čak i
 nesvesno, birana prema njoj. Praćenje unapred tu sumnju uklanja: svaki model
-(A–D, osam NUM-LOTTO režima, šest GEM modela, dva META modela i slučajna
-kontrola K) zapiše tiket za sledeće kolo iz rasporeda pre nego što je izvučeno,
+(A–D, osam NUM-LOTTO režima, šest GEM modela, dva META modela, sedam
+kombinacija iz sidara SID-1 … SID-7 i slučajna kontrola K) zapiše tiket za sledeće kolo iz rasporeda pre nego što je izvučeno,
 zapis se posle više ne menja, a kad se rezultat unese, tiket se oceni.
 
 Pravila praćenja (v1.0, zapisana pre prvog zapisa):
@@ -38,13 +38,15 @@ import threading
 
 import numpy as np
 
-from webapp.core import gematrija, laboratorija as L, meta, num_lotto
+from webapp.core import gematrija, laboratorija as L, meta, num_lotto, sidra
 
 VERZIJA = "PRACENJE v1.0"
 # Modeli A–D i kontrola K nemaju sopstvenu oznaku verzije u laboratorija.py:
 # ovo je verzija njihovih pravila u trenutku zamrzavanja (PR 11).
 LAB_VERZIJA = "LAB-739 v1.0"
-MODELI = (*L.TESTIRANI, "K")
+# SIDRA 7/39 v1.0 (dodato 2026-12-20, posle zamrzavanja ostalih): sedam kombinacija
+# iz sidara osnove A; postojeći modeli i njihovi zapisi se ne menjaju.
+MODELI = (*L.TESTIRANI, *sidra.MODELI, "K")
 ZONA = gematrija.ZONA
 VREME_IZVLACENJA = gematrija.VREME_IZVLACENJA
 # Najmanji efekat koji se može otkriti: jednostrano α = 0,05 sa snagom 80 %.
@@ -60,11 +62,13 @@ def verzija_modela(m):
         return gematrija.VERZIJA_MODELA[m]
     if m in L.META_MODELI:
         return meta.VERZIJA
+    if m in sidra.MODELI:
+        return sidra.VERZIJA
     return LAB_VERZIJA
 
 
 def nazivi():
-    return {**L.MODELI, **L.NUM_MODELI, **L.GEM_MODELI, **L.META_MODELI}
+    return {**L.MODELI, **L.NUM_MODELI, **L.GEM_MODELI, **L.META_MODELI, **sidra.MODELI}
 
 
 # ---------------------------------------------------------------------------
@@ -175,6 +179,7 @@ def zapisi(conn, sada=None):
         if not fale:
             return {"zapisano": 0, "kolo": kolo, "datum": d.isoformat(), "poruka": "Tiketi su već zapisani."}
         p = L.predlog(istorija, kolo, d.isoformat(), raspored)
+        p["izbori"].update(sidra.izbori_za_pracenje(istorija, p["izbori"][sidra.OSNOVA]))
         osnova = {"kolo": kolo, "datum": d.isoformat(), "zapisano": _utc(sada), "rok": rok(d),
                   "istorija_do": istorija[-1][0], "istorija_kola": len(istorija),
                   "zaostatak": zaostatak, "otisak": otisak_istorije(istorija)}

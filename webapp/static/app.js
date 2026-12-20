@@ -95,6 +95,7 @@ function app() {
       { grupa: 'Predviđanje', id: 'graditelj', naziv: 'Graditelj', ico: '🧱', opis: 'Potencijal → ritam i parovi → kombinacija, korak po korak', period: false },
       { grupa: 'Predviđanje', id: 'bektest', naziv: 'Bektest', ico: '🧪', opis: 'Uspešnost sačuvanih strategija', period: false },
       { grupa: 'Predviđanje', id: 'laboratorija', naziv: 'Laboratorija modela', ico: '🔢', opis: 'Statistika, numerologija i hibrid kroz celu istoriju — naspram slučajnog izbora', period: false },
+      { grupa: 'Predviđanje', id: 'sidra', naziv: 'Sidra', ico: '⚓', opis: 'Od jedne kombinacije sedam: svaki broj + 6 brojeva koji najčešće izlaze sa njim', period: false },
       { grupa: 'Predviđanje', id: 'pracenje', naziv: 'Praćenje unapred', ico: '📅', opis: 'Zamrznuti modeli zapisuju tikete pre svakog kola, posle izvlačenja se ocenjuju', period: false },
       { grupa: 'Predviđanje', id: 'sinteza', naziv: 'Sinteza', ico: '⚖️', opis: 'Svi metodi i testovi pod istim sudom — jedna tabela, jedna korekcija', period: false },
       { grupa: 'Moja igra', id: 'popularnost', naziv: 'Popularnost kombinacija', ico: '👥', opis: 'Koje kombinacije ljudi retko igraju — da se dobitak ređe deli', period: false },
@@ -154,6 +155,7 @@ function app() {
            eProzor: 50, rasporedTekst: '', otvoriRaspored: false,
            rasp: { kola: [], bez_izvlacenja: [] }, vanDatum: '' },
     pr: { podaci: null, radi: false, prikazKola: 10 },
+    sd: { podaci: null, radi: false, osnova: 'A', brojevi: '' },
     pop: { podaci: null, radi: false, unos: '', ocena: null, prikazKola: 20 },
 
     aktivna() { return this.strane.find(s => s.id === this.strana) || this.strane[0]; },
@@ -187,6 +189,7 @@ function app() {
         haos: () => this.ucitajHaos(),
         laboratorija: () => this.ucitajLab(),
         pracenje: () => this.ucitajPracenje(),
+        sidra: () => this.ucitajSidra(),
         popularnost: () => this.ucitajPopularnost(),
         statistika: () => this.ucitajStatistiku(),
         razlicitost: () => this.ucitajRazlicitost(),
@@ -408,6 +411,58 @@ function app() {
         + 'Redosled kola ne nosi informaciju, što znači da nema ni determinističkog haosa ni kratkoročne predvidljivosti — kao što se i očekuje od ispravnog bubnja.';
       return `Samo ${z} od 3 testa odstupa od izmešanih nizova, a haos traži sva tri zajedno (i zasićenje dimenzije). `
         + 'Pri pragu 0,05 jedan „pogodak" od tri očekuje se slučajno u otprilike svakom sedmom pokušaju; proveri sa drugom serijom ili dimenzijom pre nego što mu poveruješ.';
+    },
+
+    // ---------- Sidra (sidro + 6 pratilaca iz istog kola) ----------
+    async ucitajSidra() {
+      const s = this.sd;
+      s.radi = true;
+      try {
+        const q = s.brojevi.trim() ? 'brojevi=' + encodeURIComponent(s.brojevi.replace(/[^0-9]+/g, ',').replace(/^,|,$/g, ''))
+                                   : 'osnova=' + encodeURIComponent(s.osnova);
+        s.podaci = await jget('/api/sidra?retro=1&' + q);
+      } catch (e) { this.toast('Greška: ' + e.message, 'err'); }
+      finally { s.radi = false; }
+    },
+    sdModeli() { return this.sd.podaci && this.sd.podaci.izbori ? Object.keys(this.sd.podaci.izbori) : ['A']; },
+    sdRedovi() {
+      const r = this.sd.podaci && this.sd.podaci.retro; if (!r) return [];
+      const periodi = [['glavna', 'od 2012.'], ['arhiva', '1985–2011']].filter(([k]) => r[k] && r[k].ok);
+      const mere = [['glavni', 'Pratioci izvučeni uz izvučeno sidro (od 6)', true, false],
+                    ['po_tiketu', 'Pogoci po kombinaciji (od 7)', false, false],
+                    ['najbolji', 'Najbolja od 7 kombinacija u kolu', false, false],
+                    ['bar3', 'Kola sa bar jednom kombinacijom 3+', false, true],
+                    ['bar4', 'Kola sa bar jednom kombinacijom 4+', false, true]];
+      const red = [];
+      for (const [k, naziv, glavni, procenat] of mere)
+        for (const [pk, period] of periodi)
+          red.push({ kljuc: k + pk, naziv, glavni, procenat, period: period + ' (' + r[pk].kola + ' kola)', m: r[pk][k] });
+      return red;
+    },
+    sdZakljucak() {
+      const r = this.sd.podaci && this.sd.podaci.retro; if (!r || !r.glavna.ok) return '';
+      const g = r.glavna.glavni, a = r.arhiva.ok ? r.arhiva.glavni : null;
+      const tekst = (m) => `${this.grBroj(m.stvarno, 3)} pratioca, a slučaj daje ${this.grBroj(m.ocekivano, 3)} (p ${this.labP(m.p)})`;
+      if (r.nalaz) return `Pratioci prate sidro češće nego slučajno i to se ponavlja na arhivi: od 2012. ${tekst(g)}, u arhivi ${tekst(a)}. Vredi pratiti unapred.`;
+      return `Kad je sidro izvučeno, njegovih 6 pratilaca je u proseku dalo ${tekst(g)} na kolima od 2012.`
+        + (a ? `, a u arhivi 1985–2011 ${tekst(a)}.` : '.')
+        + ' Pratioci ne prate sidro više nego što bi pratio bilo koji drugi broj: razlike koje se vide u istoriji su šum i ne prenose se na sledeće kolo.';
+    },
+    async sdOdigraj(lista) {
+      const d = this.sd.podaci; if (!d || !d.ok) return;
+      const k = d.kontekst;
+      const lab = d.izvor === d.osnova_testa;   // samo osnova A je isto što i SID-k u praćenju
+      let dodato = 0, vec = 0;
+      try {
+        for (const s of lista) {
+          const r = await jsend('/api/odigrano', 'POST', {
+            brojevi: s.kombinacija, kolo: k.kolo, izvor: lab ? 'lab:' + s.model : 'sidra', loto_plus: this.odig.lotoPlus,
+            napomena: `Sidra, sidro ${s.sidro}, osnova ${d.izvor === 'rucno' ? d.predlog.osnova.join(' ') : d.modeli[d.izvor]}` });
+          if (r.dodato) dodato++; else vec++;
+        }
+        this.toast(dodato ? `Upisano u Moje tikete za kolo ${this.formatKolo(k.kolo)}: ${dodato}` + (vec ? `, već upisano: ${vec}` : '')
+                          : 'Već je upisano za to kolo.', dodato ? 'ok' : 'warn');
+      } catch (e) { this.toast('Greška: ' + e.message, 'err'); }
     },
 
     // ---------- Praćenje unapred (zamrznuti modeli, tiketi zapisani pre kola) ----------
@@ -2753,9 +2808,10 @@ function app() {
       if (izvor.startsWith('prognoza:')) return 'Prognoza · ' + izvor.slice(9);
       if (izvor.startsWith('lab:')) {
         const m = izvor.slice(4);
-        return 'Laboratorija · ' + (m === 'K' ? 'kontrola' : (m.startsWith('NUM-') || m.startsWith('GEM-')) ? m : 'Model ' + m);
+        if (m.startsWith('SID-')) return 'Sidra · ' + m;
+        return 'Laboratorija · ' + (m === 'K' ? 'kontrola' : (m.startsWith('NUM-') || m.startsWith('GEM-') || m.startsWith('META-')) ? m : 'Model ' + m);
       }
-      return { rucno: 'ručno', generator: 'Generator', sekv: 'Sekvencijalni', graditelj: 'Graditelj', uvoz: 'uvoz', laboratorija: 'Laboratorija' }[izvor] || izvor;
+      return { rucno: 'ručno', generator: 'Generator', sekv: 'Sekvencijalni', graditelj: 'Graditelj', uvoz: 'uvoz', laboratorija: 'Laboratorija', sidra: 'Sidra' }[izvor] || izvor;
     },
 
     // ---------- PODACI ----------

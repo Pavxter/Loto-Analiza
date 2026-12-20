@@ -1644,6 +1644,123 @@
         </template>
       </section>
 
+      <!-- ============ SIDRA ============ -->
+      <section x-show="strana==='sidra'">
+        <div class="card">
+          <h3>Sidra: od jedne kombinacije sedam</h3>
+          <p class="hint" style="margin:6px 0 0">
+            Svaki broj izabrane kombinacije je „sidro". Ako sidro bude izvučeno, koji brojevi su kroz istoriju najčešće izlazili
+            <strong>u istom kolu</strong> sa njim? Sidro i njegovih 6 najčešćih pratilaca čine novu kombinaciju, pa od jedne kombinacije dobijaš 7.
+            Uzimaju se i male razlike: kod ispravnog bubnja svaki broj prati sidro u <span x-text="sd.podaci ? grBroj(sd.podaci.p0 * 100, 1) : '15,8'"></span> % kola
+            u kojima je sidro izvučeno, a ovde se biraju oni koji su to radili najčešće.
+          </p>
+          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:12px">
+            <label class="muted" style="font-size:12px">Osnova</label>
+            <select x-model="sd.osnova" @change="sd.brojevi = ''; ucitajSidra()">
+              <template x-for="m in sdModeli()" :key="m">
+                <option :value="m" :selected="m === sd.osnova" x-text="(sd.podaci && sd.podaci.modeli[m]) || m"></option>
+              </template>
+            </select>
+            <span class="muted" style="font-size:12px">ili svojih 7 brojeva</span>
+            <input type="text" x-model="sd.brojevi" placeholder="npr. 3, 8, 14, 21, 27, 33, 38" style="width:220px"
+                   @keydown.enter="ucitajSidra()">
+            <button class="btn" @click="ucitajSidra()">Napravi 7 kombinacija</button>
+          </div>
+        </div>
+
+        <template x-if="sd.radi && !sd.podaci">
+          <div class="center-load"><div class="spinner"></div>Računam sidra…</div>
+        </template>
+        <template x-if="sd.podaci && !sd.podaci.ok">
+          <div class="card" style="margin-top:16px"><p x-text="sd.podaci.poruka"></p></div>
+        </template>
+        <template x-if="sd.podaci && sd.podaci.ok">
+          <div>
+            <div class="card" style="margin-top:16px">
+              <h3 style="margin:0">Kombinacije za kolo <span x-text="formatKolo(sd.podaci.kontekst.kolo)"></span>
+                <span class="muted" style="font-weight:400" x-text="'(' + sd.podaci.kontekst.datum + ')'"></span></h3>
+              <div class="balls" style="margin:10px 0 4px">
+                <span class="muted" style="margin-right:6px" x-text="'Osnova (' + (sd.podaci.izvor === 'rucno' ? 'tvoja kombinacija' : sd.podaci.modeli[sd.podaci.izvor]) + '):'"></span>
+                <template x-for="b in sd.podaci.predlog.osnova" :key="b"><div class="ball sm active" x-text="b"></div></template>
+              </div>
+              <p class="hint" style="margin:0 0 10px" x-text="'Pratioci su izračunati iz ' + sd.podaci.predlog.kola + ' kola u bazi. Uz svakog pratioca: u koliko % kola sa sidrom je i on izvučen (slučaj ' + grBroj(sd.podaci.p0 * 100, 1) + ' %) i odstupanje z.'"></p>
+              <table class="tbl">
+                <thead><tr><th></th><th>Sidro</th><th>Kombinacija</th><th>Pratioci: % kola sa sidrom (z)</th><th></th></tr></thead>
+                <tbody>
+                  <template x-for="s in sd.podaci.predlog.sidra" :key="s.model">
+                    <tr>
+                      <td class="muted" style="white-space:nowrap" x-text="s.model"></td>
+                      <td><div class="ball sm active" x-text="s.sidro"></div>
+                        <div class="muted" style="font-size:11px; margin-top:3px" x-text="s.kola_sa_sidrom + ' kola'"></div></td>
+                      <td><div class="balls" style="flex-wrap:nowrap"><template x-for="b in s.kombinacija" :key="b">
+                        <div class="ball sm" :class="b === s.sidro ? 'active' : 'neutralan'" x-text="b"></div></template></div></td>
+                      <td style="font-size:12px"><template x-for="r in s.pratioci" :key="r.broj">
+                        <span style="display:inline-block; margin-right:10px; white-space:nowrap">
+                          <strong x-text="r.broj"></strong> <span x-text="grBroj(r.p * 100, 1) + ' %'"></span>
+                          <span class="muted" x-text="'(' + grBroj(r.z, 1) + ')'"></span></span></template></td>
+                      <td><button class="btn ghost sm" @click="sdOdigraj([s])">+ Moji tiketi</button></td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+              <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:12px">
+                <button class="btn" @click="sdOdigraj(sd.podaci.predlog.sidra)">Svih 7 u Moje tikete</button>
+                <label class="muted" style="font-size:12px; display:flex; align-items:center; gap:6px">
+                  <input type="checkbox" x-model="odig.lotoPlus" @change="odigZapamtiPlus()"> uz Loto plus</label>
+                <span class="hint" x-text="'Praćenje unapred samo zapisuje SID-1 … SID-7 iz osnove Model A pre svakog kola.'"></span>
+              </div>
+            </div>
+
+            <template x-if="sd.podaci.retro">
+              <div class="card" style="margin-top:16px">
+                <h3>Da li pratioci zaista prate sidro? Provera kroz istoriju</h3>
+                <p style="margin:6px 0 10px" x-text="sdZakljucak()"></p>
+                <table class="tbl">
+                  <thead><tr><th>Mera</th><th>Period</th><th>Stvarno</th><th>Slučaj</th><th>95 % slučaja</th><th>p</th></tr></thead>
+                  <tbody>
+                    <template x-for="r in sdRedovi()" :key="r.kljuc">
+                      <tr :class="r.glavni ? '' : 'muted'">
+                        <td x-text="r.naziv"></td><td x-text="r.period"></td>
+                        <td x-text="r.procenat ? grBroj(r.m.stvarno * 100, 1) + ' %' : grBroj(r.m.stvarno, 3)"></td>
+                        <td x-text="r.procenat ? grBroj(r.m.ocekivano * 100, 1) + ' %' : grBroj(r.m.ocekivano, 3)"></td>
+                        <td x-text="r.procenat ? grBroj(r.m.sim_od * 100, 1) + '–' + grBroj(r.m.sim_do * 100, 1) + ' %' : grBroj(r.m.sim_od, 3) + '–' + grBroj(r.m.sim_do, 3)"></td>
+                        <td><span :class="r.glavni && r.m.p <= sd.podaci.alfa ? 'tag warn' : ''" x-text="labP(r.m.p)"></span></td>
+                      </tr>
+                    </template>
+                  </tbody>
+                </table>
+                <p class="hint" style="margin:8px 0 0">
+                  Walk-forward: za svako kolo osnova (Model A) i pratioci vide samo ranija kola. Glavni test (prvi red) je unapred izabran:
+                  kad je sidro izvučeno, koliko njegovih 6 pratilaca izađe u istom kolu; slučaj daje <span x-text="grBroj(sd.podaci.ocekivano_pratilaca, 3)"></span>.
+                  Ostali redovi su opisni. „Slučaj" i p dolaze iz <span x-text="sd.podaci.retro.glavna.simulacija"></span> simulacija ispravnog bubnja sa istim tiketima.
+                  Nalaz bi tražio p ≤ 0,05 i na kolima od 2012. i na neviđenoj arhivi 1985–2011.
+                </p>
+              </div>
+            </template>
+            <template x-if="sd.podaci.retro && sd.podaci.retro.glavna.ok">
+              <div class="card" style="margin-top:16px">
+                <h3>Poslednjih 30 kola, kako bi sidra prošla</h3>
+                <table class="tbl">
+                  <thead><tr><th>Kolo</th><th>Izvučeno</th><th>Osnova A</th><th>Pogoci 7 kombinacija (sidro: pogoci)</th><th>Najbolja</th></tr></thead>
+                  <tbody>
+                    <template x-for="k in sd.podaci.retro.glavna.po_kolu" :key="k.kolo">
+                      <tr><td x-text="formatKolo(k.kolo)"></td>
+                        <td><div class="balls"><template x-for="b in k.izvuceno" :key="b"><div class="ball sm hladan" x-text="b"></div></template></div></td>
+                        <td x-text="k.pogoci_osnove"></td>
+                        <td style="font-size:12px"><template x-for="t in k.tiketi" :key="t.sidro">
+                          <span style="display:inline-block; margin-right:10px" :title="t.brojevi.join(', ')">
+                            <span :class="k.izvuceno.includes(t.sidro) ? 'tag hladan' : 'muted'" x-text="t.sidro"></span>: <strong x-text="t.pogoci"></strong></span></template></td>
+                        <td x-text="Math.max(...k.tiketi.map(t => t.pogoci))"></td></tr>
+                    </template>
+                  </tbody>
+                </table>
+                <p class="hint" style="margin:8px 0 0">Plavo označeno sidro je izvučeno u tom kolu. Pređi mišem preko rezultata da vidiš kombinaciju.</p>
+              </div>
+            </template>
+          </div>
+        </template>
+      </section>
+
       <!-- ============ RAZLIČITOST ============ -->
       <section x-show="strana==='razlicitost'">
         <template x-if="loading"><div class="center-load"><div class="spinner"></div>Računam preklapanja…</div></template>
