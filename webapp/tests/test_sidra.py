@@ -83,6 +83,32 @@ def test_predlog_i_pracenje():
     assert list(iz) == list(S.MODELI) and iz["SID-1"] == p["sidra"][0]["kombinacija"]
 
 
+def test_vise_sidara():
+    ist = _slucajna(300)
+    for sidra in ([22, 15], [1, 2, 3], [4, 9, 14, 20, 31, 39]):
+        r = S.vise_sidara(ist, sidra, 5)
+        assert r == S.vise_sidara(ist, sidra[::-1], 5), "ponovljivo, redosled unosa nije bitan"
+        assert r["kola_sa_svima"] == sum(set(sidra) <= set(b) for _k, _d, b in ist)
+        dopune = []
+        for p in r["predlozi"]:
+            k = p["kombinacija"]
+            assert len(set(k)) == 7 and set(sidra) <= set(k) and k == sorted(k)
+            dopune += [x["broj"] for x in p["pratioci"]]
+        assert len(r["predlozi"]) == 5 and len(set(dopune)) == len(dopune), "dopune se ne ponavljaju"
+        proseci = [x["p"] for p in r["predlozi"] for x in p["pratioci"]]
+        assert proseci == sorted(proseci, reverse=True)
+        x = r["predlozi"][0]["pratioci"][0]
+        rucno = np.mean([sum(a in b and x["broj"] in b for _k, _d, b in ist) / sum(a in b for _k, _d, b in ist) for a in sidra])
+        assert abs(x["p"] - rucno) < 1e-3
+    assert len(S.vise_sidara(ist, [15, 22], 99)["predlozi"]) == 7, "37 brojeva daje najviše 7 predloga po 5"
+    for lose in ([15], [15, 15], [0, 5], [5, 40], [1, 2, 3, 4, 5, 6, 7]):
+        try:
+            S.vise_sidara(ist, lose)
+        except ValueError:
+            continue
+        raise AssertionError(f"mora da odbije {lose}")
+
+
 def test_api():
     import tempfile
     from fastapi.testclient import TestClient
@@ -105,6 +131,10 @@ def test_api():
     r = c.get("/api/sidra?osnova=A&retro=1")
     assert r.status_code == 200 and r.json()["retro"]["glavna"]["ok"] and r.json()["retro"]["arhiva"]["ok"], r.text
     assert c.get("/api/sidra?brojevi=1,2,3").status_code == 400
+    r = c.get("/api/sidra/vise?brojevi=15,22&predloga=3")
+    assert r.status_code == 200 and len(r.json()["predlozi"]) == 3 and r.json()["kontekst"]["kolo"], r.text
+    for lose in ("15", "15,15", "15,40", "a,b"):
+        assert c.get("/api/sidra/vise?brojevi=" + lose).status_code == 400, lose
 
 
 if __name__ == "__main__":

@@ -242,6 +242,61 @@ def predlog(istorija, osnova):
     return {"osnova": osnova, "kola": len(istorija), "sidra": detalji(osnova, C, len(istorija))}
 
 
+# ---------------------------------------------------------------------------
+# Više sidara zajedno (samo predlog; nije model, ne ulazi u test ni u praćenje)
+# ---------------------------------------------------------------------------
+
+MAX_SIDARA = L.IZBOR - 1
+
+
+def vise_sidara(istorija, sidra, broj_predloga=5):
+    """Kombinacije koje sve sadrže svih m zadatih sidara (2–6), sa 7 − m pratilaca.
+
+    Pratioci se rangiraju po proseku P(j | a) preko svih sidara a. Ne rangiraju se po
+    broju kola u kojima su SVA sidra i j izašli zajedno, jer je takvih kola premalo
+    (za dva sidra ~40 od 1.450, pa ~5 po pratiocu); taj broj se samo prikazuje.
+    Predlog 1 uzima prvih 7 − m sa liste, predlog 2 sledećih 7 − m, i tako redom, pa
+    predlozi osim sidara nemaju zajedničkih brojeva. Jednaki se razbijaju nasumično,
+    fiksnim semenom (SEED, broj kola, sidra).
+    """
+    sidra = [int(b) for b in sidra]
+    if not 2 <= len(sidra) <= MAX_SIDARA:
+        raise ValueError(f"treba od 2 do {MAX_SIDARA} sidara")
+    if len(set(sidra)) != len(sidra):
+        raise ValueError("sidra moraju biti različita")
+    if not all(1 <= b <= L.N_BROJEVA for b in sidra):
+        raise ValueError(f"sidra moraju biti od 1 do {L.N_BROJEVA}")
+    sidra = sorted(sidra)
+    ind = np.array(sidra) - 1
+    m, po = len(sidra), L.IZBOR - len(sidra)
+    M = np.asarray(L._matrica(istorija), dtype=np.int64).reshape(-1, L.N_BROJEVA)
+    C = zajednicka(M)
+    n = C[ind, ind]
+    P = C[ind] / np.maximum(n, 1)[:, None]                 # m×39: P(j | a)
+    skor = P.mean(axis=0)
+    zajedno = M[:, ind].all(axis=1)                        # kola sa svim sidrima
+    sa_svima = M[zajedno].sum(axis=0)
+    skor[ind] = -np.inf
+    slucaj = np.random.default_rng([SEED, len(M), *sidra]).random(L.N_BROJEVA)
+    red = np.lexsort((slucaj, -np.round(skor, 12)))[:L.N_BROJEVA - m]
+    broj = max(1, min(int(broj_predloga), len(red) // po))
+    predlozi = []
+    for k in range(broj):
+        izbor = red[k * po:(k + 1) * po]
+        predlozi.append({
+            "rb": k + 1,
+            "kombinacija": sorted(sidra + [int(j) + 1 for j in izbor]),
+            "pratioci": [{"broj": int(j) + 1, "p": L._r(skor[j]), "sa_svima": int(sa_svima[j]),
+                          "po_sidru": [L._r(x) for x in P[:, j]]} for j in izbor],
+        })
+    ocekivano = len(M)
+    for t in range(m):
+        ocekivano *= (L.IZBOR - t) / (L.N_BROJEVA - t)
+    return {"sidra": sidra, "kola": len(M), "kola_sa_sidrom": [int(x) for x in n],
+            "kola_sa_svima": int(zajedno.sum()), "ocekivano_sa_svima": L._r(ocekivano, 1),
+            "predlozi": predlozi}
+
+
 def izbori_za_pracenje(istorija, izbori_osnove):
     """{SID-k: kombinacija} za praćenje unapred (osnova = tiket modela A)."""
     C = zajednicka(L._matrica(istorija))

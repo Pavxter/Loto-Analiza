@@ -1359,6 +1359,24 @@ def api_sidra(osnova: str = sidra.OSNOVA, brojevi: str = "", kolo: Optional[int]
     return rez
 
 
+@app.get("/api/sidra/vise")
+def api_vise_sidara(brojevi: str, predloga: int = 5, kolo: Optional[int] = None):
+    """Predlozi za sledeće (ili zadato) kolo koji svi sadrže zadatih 2–6 sidara."""
+    conn = baza.konekcija()
+    try:
+        ist = laboratorija.istorija_iz_conn(conn)
+    finally:
+        conn.close()
+    if len(ist) < laboratorija.MIN_START + 50:
+        return {"ok": False, "poruka": f"Za sidra treba bar {laboratorija.MIN_START + 50} kola u bazi."}
+    try:
+        rez = sidra.vise_sidara(ist, [int(x) for x in brojevi.replace(" ", "").split(",") if x], predloga)
+    except ValueError as e:
+        raise HTTPException(400, f"Neispravna sidra: {e}.")
+    k = laboratorija.predlog(ist, kolo, None, _raspored())["kontekst"]
+    return {"ok": True, "kontekst": k, "p0": round(sidra.P0, 4), **rez}
+
+
 # ---------------------------------------------------------------------------
 # Popularnost kombinacija — koliko ljudi igra dobitnu kombinaciju (službeni izveštaji DLS)
 # ---------------------------------------------------------------------------
