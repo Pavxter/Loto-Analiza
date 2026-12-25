@@ -1668,6 +1668,53 @@
           </div>
         </div>
 
+        <div class="card" style="margin-top:16px">
+          <h3>Više sidara zajedno</h3>
+          <p class="hint" style="margin:6px 0 0">
+            Upiši od 2 do 6 brojeva koje želiš u <strong>svakoj</strong> kombinaciji. Ostatak do 7 popunjavaju brojevi koji su kroz istoriju
+            najčešće izlazili sa njima: predlog 1 uzima najčešće, predlog 2 sledeće sa liste, i tako redom.
+            Šansa za pogodak je ista za svaku kombinaciju.
+          </p>
+          <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:12px">
+            <label class="muted" style="font-size:12px" for="vs-brojevi">Sidra</label>
+            <input id="vs-brojevi" type="text" x-model="vs.brojevi" placeholder="npr. 15, 22" style="width:180px"
+                   @keydown.enter="ucitajViseSidara()">
+            <label class="muted" style="font-size:12px" for="vs-predloga">Predloga</label>
+            <select id="vs-predloga" x-model.number="vs.predloga">
+              <option value="1">1</option><option value="3">3</option><option value="5" selected>5</option><option value="7">7</option>
+            </select>
+            <button class="btn" :disabled="vs.radi" @click="ucitajViseSidara()">Predloži kombinacije</button>
+          </div>
+          <template x-if="vs.podaci">
+            <div style="margin-top:14px">
+              <strong x-text="'Predlozi za kolo ' + formatKolo(vs.podaci.kontekst.kolo) + ' (' + vs.podaci.kontekst.datum + ')'"></strong>
+              <p class="hint" style="margin:6px 0 10px" x-text="vsOpis()"></p>
+              <table class="tbl">
+                <thead><tr><th></th><th>Kombinacija</th><th>Pratioci: % kola uz sidra (puta sa svim sidrima)</th><th></th></tr></thead>
+                <tbody>
+                  <template x-for="p in vs.podaci.predlozi" :key="p.kombinacija.join('-')">
+                    <tr>
+                      <td class="muted" x-text="p.rb"></td>
+                      <td><div class="balls" style="flex-wrap:nowrap"><template x-for="b in p.kombinacija" :key="b">
+                        <div class="ball sm" :class="vs.podaci.sidra.includes(b) ? 'active' : 'neutralan'" x-text="b"></div></template></div></td>
+                      <td style="font-size:12px"><template x-for="r in p.pratioci" :key="r.broj">
+                        <span style="display:inline-block; margin-right:10px; white-space:nowrap">
+                          <strong x-text="r.broj"></strong> <span x-text="grBroj(r.p * 100, 1) + ' %'"></span>
+                          <span class="muted" x-text="'(' + r.sa_svima + ')'"></span></span></template></td>
+                      <td><button class="btn ghost sm" @click="vsOdigraj([p])">+ Moji tiketi</button></td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+              <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:12px">
+                <button class="btn" @click="vsOdigraj(vs.podaci.predlozi)">Sve u Moje tikete</button>
+                <label class="muted" style="font-size:12px; display:flex; align-items:center; gap:6px">
+                  <input type="checkbox" x-model="odig.lotoPlus" @change="odigZapamtiPlus()"> uz Loto plus</label>
+              </div>
+            </div>
+          </template>
+        </div>
+
         <template x-if="sd.radi && !sd.podaci">
           <div class="center-load"><div class="spinner"></div>Računam sidra…</div>
         </template>

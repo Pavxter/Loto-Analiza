@@ -156,6 +156,7 @@ function app() {
            rasp: { kola: [], bez_izvlacenja: [] }, vanDatum: '' },
     pr: { podaci: null, radi: false, prikazKola: 10 },
     sd: { podaci: null, radi: false, osnova: 'A', brojevi: '' },
+    vs: { podaci: null, radi: false, brojevi: '', predloga: 5 },
     pop: { podaci: null, radi: false, unos: '', ocena: null, prikazKola: 20 },
 
     aktivna() { return this.strane.find(s => s.id === this.strana) || this.strane[0]; },
@@ -448,16 +449,41 @@ function app() {
         + (a ? `, a u arhivi 1985–2011 ${tekst(a)}.` : '.')
         + ' Pratioci ne prate sidro više nego što bi pratio bilo koji drugi broj: razlike koje se vide u istoriji su šum i ne prenose se na sledeće kolo.';
     },
+    // Više sidara zajedno: 2–6 brojeva koji ostaju u svakoj kombinaciji.
+    async ucitajViseSidara() {
+      const v = this.vs;
+      const brojevi = v.brojevi.split(/[^0-9]+/).filter(Boolean).map(Number);
+      if (brojevi.length < 2 || brojevi.length > 6 || new Set(brojevi).size !== brojevi.length || brojevi.some(b => b < 1 || b > 39))
+        return this.toast('Upiši od 2 do 6 različitih brojeva od 1 do 39.', 'warn');
+      v.radi = true;
+      try {
+        const d = await jget(`/api/sidra/vise?brojevi=${brojevi.join(',')}&predloga=${v.predloga}`);
+        if (d.ok) v.podaci = d; else this.toast(d.poruka, 'warn');
+      } catch (e) { this.toast('Greška: ' + e.message, 'err'); }
+      finally { v.radi = false; }
+    },
+    vsOpis() {
+      const d = this.vs.podaci; if (!d) return '';
+      return `U ${d.kola} kola sva sidra (${d.sidra.join(', ')}) izašla su zajedno ${d.kola_sa_svima} puta, a slučaj bi dao oko ${this.grBroj(d.ocekivano_sa_svima, 1)}. `
+        + `Uz svaki broj: u koliko % kola prati sidra, u proseku (slučaj ${this.grBroj(d.p0 * 100, 1)} %), i koliko puta je izašao sa svim sidrima zajedno.`;
+    },
+    async vsOdigraj(lista) {
+      const d = this.vs.podaci; if (!d) return;
+      await this.sdUpisi(d.kontekst, lista.map(p => ({
+        brojevi: p.kombinacija, izvor: 'sidra', napomena: `Više sidara: ${d.sidra.join(', ')}; predlog ${p.rb}` })));
+    },
     async sdOdigraj(lista) {
       const d = this.sd.podaci; if (!d || !d.ok) return;
-      const k = d.kontekst;
       const lab = d.izvor === d.osnova_testa;   // samo osnova A je isto što i SID-k u praćenju
+      await this.sdUpisi(d.kontekst, lista.map(s => ({
+        brojevi: s.kombinacija, izvor: lab ? 'lab:' + s.model : 'sidra',
+        napomena: `Sidra, sidro ${s.sidro}, osnova ${d.izvor === 'rucno' ? d.predlog.osnova.join(' ') : d.modeli[d.izvor]}` })));
+    },
+    async sdUpisi(k, tiketi) {
       let dodato = 0, vec = 0;
       try {
-        for (const s of lista) {
-          const r = await jsend('/api/odigrano', 'POST', {
-            brojevi: s.kombinacija, kolo: k.kolo, izvor: lab ? 'lab:' + s.model : 'sidra', loto_plus: this.odig.lotoPlus,
-            napomena: `Sidra, sidro ${s.sidro}, osnova ${d.izvor === 'rucno' ? d.predlog.osnova.join(' ') : d.modeli[d.izvor]}` });
+        for (const t of tiketi) {
+          const r = await jsend('/api/odigrano', 'POST', { ...t, kolo: k.kolo, loto_plus: this.odig.lotoPlus });
           if (r.dodato) dodato++; else vec++;
         }
         this.toast(dodato ? `Upisano u Moje tikete za kolo ${this.formatKolo(k.kolo)}: ${dodato}` + (vec ? `, već upisano: ${vec}` : '')
